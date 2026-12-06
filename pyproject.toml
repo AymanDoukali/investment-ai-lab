@@ -9,6 +9,7 @@ dependencies = [
     "pyarrow",
     "yfinance",
     "matplotlib",
+    "lightgbm>=4.7.0",
 ]
 
 [dependency-groups]
