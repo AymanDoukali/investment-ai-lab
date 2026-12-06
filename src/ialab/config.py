@@ -69,6 +69,25 @@ class ValidationConfig:
 
 
 @dataclass(frozen=True)
+class ModelConfig:
+    objective: str
+    num_leaves: int
+    learning_rate: float
+    n_estimators: int
+    min_child_samples: int
+    feature_fraction: float
+    bagging_fraction: float
+    bagging_freq: int
+    n_seeds: int
+    seed_base: int
+    max_trees_early: int
+    early_stopping_rounds: int
+    inner_valid_sessions: int
+    features_dir: Path
+    oof_dir: Path
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -91,6 +110,12 @@ class FixtureConfig:
     validation_lock_start: str
     validation_first_test_year: int
     validation_min_stocks_per_day: int
+    model_n_estimators: int
+    model_min_child_samples: int
+    model_n_seeds: int
+    model_max_trees_early: int
+    model_early_stopping_rounds: int
+    model_inner_valid_sessions: int
 
 
 @dataclass(frozen=True)
@@ -100,6 +125,7 @@ class Config:
     checks: ChecksConfig
     features: FeaturesConfig
     validation: ValidationConfig
+    model: ModelConfig
     fixture: FixtureConfig
 
 
@@ -108,6 +134,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
     p, c, fx, u, ft, va = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"], raw["validation"]
+    m = raw["model"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -146,6 +173,23 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             min_stocks_per_day=int(va["min_stocks_per_day"]),
             nw_lag=int(va["nw_lag"]),
         ),
+        model=ModelConfig(
+            objective=str(m["objective"]),
+            num_leaves=int(m["num_leaves"]),
+            learning_rate=float(m["learning_rate"]),
+            n_estimators=int(m["n_estimators"]),
+            min_child_samples=int(m["min_child_samples"]),
+            feature_fraction=float(m["feature_fraction"]),
+            bagging_fraction=float(m["bagging_fraction"]),
+            bagging_freq=int(m["bagging_freq"]),
+            n_seeds=int(m["n_seeds"]),
+            seed_base=int(m["seed_base"]),
+            max_trees_early=int(m["max_trees_early"]),
+            early_stopping_rounds=int(m["early_stopping_rounds"]),
+            inner_valid_sessions=int(m["inner_valid_sessions"]),
+            features_dir=ROOT / m["features_dir"],
+            oof_dir=ROOT / m["oof_dir"],
+        ),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
@@ -168,5 +212,11 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             validation_lock_start=str(fx["validation_lock_start"]),
             validation_first_test_year=int(fx["validation_first_test_year"]),
             validation_min_stocks_per_day=int(fx["validation_min_stocks_per_day"]),
+            model_n_estimators=int(fx["model_n_estimators"]),
+            model_min_child_samples=int(fx["model_min_child_samples"]),
+            model_n_seeds=int(fx["model_n_seeds"]),
+            model_max_trees_early=int(fx["model_max_trees_early"]),
+            model_early_stopping_rounds=int(fx["model_early_stopping_rounds"]),
+            model_inner_valid_sessions=int(fx["model_inner_valid_sessions"]),
         ),
     )

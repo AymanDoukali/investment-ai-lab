@@ -72,6 +72,27 @@ min_stocks_per_day = 20
 # Les cibles à 5 séances se chevauchent : les IC de jours voisins sont corrélés (retard de Newey-West = horizon).
 nw_lag = 5
 
+[model]
+# D17 : hyperparamètres de LightGBM fixés D'AVANCE, avant d'avoir vu le moindre IC (D3 option A). Aucun réglage sur le test.
+objective = "regression"
+num_leaves = 31
+learning_rate = 0.05
+n_estimators = 300
+# Beaucoup de lignes minimales par feuille : une feuille ne doit pas apprendre une poignée de jours-titres.
+min_child_samples = 1000
+feature_fraction = 0.8
+bagging_fraction = 0.8
+bagging_freq = 1
+# Graines : seed_base, seed_base+1, ... (moyenne et écart-type sur n_seeds graines, jamais la meilleure seule).
+n_seeds = 5
+seed_base = 100
+# Variante « arrêt précoce » (D3 option B) : le nombre d'arbres est choisi sur la dernière année de l'entraînement.
+max_trees_early = 1000
+early_stopping_rounds = 50
+inner_valid_sessions = 252
+features_dir = "data/processed/features"
+oof_dir = "data/processed/oof"
+
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
 path = "tests/fixtures/prices_sample.parquet"
@@ -99,3 +120,10 @@ panel_end = "2023-06-30"
 validation_lock_start = "2023-04-03"
 validation_first_test_year = 2023
 validation_min_stocks_per_day = 5
+# Modèle sur la fixture : test de fumée seulement (peu d'arbres, petites feuilles, 2 graines). Aucun résultat à interpréter.
+model_n_estimators = 30
+model_min_child_samples = 20
+model_n_seeds = 2
+model_max_trees_early = 60
+model_early_stopping_rounds = 10
+model_inner_valid_sessions = 60
