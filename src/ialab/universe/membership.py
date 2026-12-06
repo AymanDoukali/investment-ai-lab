@@ -57,6 +57,23 @@ def ever_members(snaps: pd.Series, start, end) -> list[str]:
     return sorted(first.union(*inside))
 
 
+def membership_intervals(snaps: pd.Series) -> pd.DataFrame:
+    """Un intervalle [a_in, a_out) par séjour d'un ticker dans l'indice (a_out vide = encore membre).
+
+    Un ticker présent dès le premier instantané a une entrée *tronquée* : sa vraie entrée est
+    antérieure au début des données d'A (voir `a_in == snaps.index[0]`).
+    """
+    open_since, rows, prev = {}, [], frozenset()
+    for d, cur in snaps.items():
+        for t in cur - prev:
+            open_since[t] = d
+        for t in prev - cur:
+            rows.append((t, open_since.pop(t), d))
+        prev = cur
+    rows += [(t, d, pd.NaT) for t, d in open_since.items()]
+    return pd.DataFrame(rows, columns=["ticker", "a_in", "a_out"])
+
+
 def membership_changes(snaps: pd.Series) -> pd.DataFrame:
     """Entrées et sorties entre instantanés consécutifs qui diffèrent (colonnes : date, added, removed).
 

@@ -49,8 +49,12 @@ def _fetch_one(yf, sym: str, start: str, end: str) -> tuple[str, pd.DataFrame | 
     raise AssertionError("inatteignable")
 
 
-def download_universe_prices(cfg: Config, tickers: list[str]) -> Path:
-    """RUN RÉEL. Écrit prix (format standard), statuts par ticker et métadonnées. N'écrase rien."""
+def download_universe_prices(cfg: Config, tickers: list[str], tag: str = "") -> Path:
+    """RUN RÉEL. Écrit prix (format standard), statuts par ticker et métadonnées. N'écrase rien.
+
+    `tag` (ex. « extra ») distingue un complément du téléchargement principal ; les deux sont
+    relus ensemble par `load_universe_prices`.
+    """
     import yfinance as yf
     from yfinance.config import YfConfig
 
@@ -58,7 +62,7 @@ def download_universe_prices(cfg: Config, tickers: list[str]) -> Path:
     u, p = cfg.universe, cfg.prices
     u.prices_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
-    out = u.prices_dir / f"yfinance_universe_{stamp}.parquet"
+    out = u.prices_dir / f"yfinance_universe_{tag + '_' if tag else ''}{stamp}.parquet"
     if out.exists():
         raise FileExistsError(f"{out} existe déjà : on n'écrase pas des données brutes")
 
