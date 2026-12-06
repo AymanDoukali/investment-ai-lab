@@ -50,6 +50,18 @@ path = "event/us.csv"
 # Un saut quotidien au-delà de ce seuil est suspect (split mal traité ?).
 max_daily_move = 0.5
 
+[features]
+# Horizons de la cible, en SÉANCES (pas en jours calendaires). On commence à 5 ; 1 et 20 viendront plus tard.
+horizons = [5]
+# Décision D13 : le signal est calculé sur la clôture t, l'entrée se fait à la clôture t+entry_lag.
+entry_lag = 1
+# Références obligatoires (CLAUDE.md §4) : momentum 12 mois hors dernier mois, retournement 1 semaine, volatilité 20 jours.
+momentum_window = 252
+momentum_skip = 21
+reversal_window = 5
+vol_window = 20
+panel_path = "data/processed/panel.parquet"
+
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
 path = "tests/fixtures/prices_sample.parquet"
@@ -66,3 +78,10 @@ coverage_prices_path = "tests/fixtures/prices_universe_sample.parquet"
 coverage_status_path = "tests/fixtures/prices_universe_status_sample.parquet"
 coverage_start = "2022-01-10"
 coverage_end = "2022-03-31"
+# Extrait réel pour les variables et la cible : assez long pour un momentum à 12 mois (252 séances) avant la fenêtre du panel.
+features_prices_path = "tests/fixtures/prices_features_sample.parquet"
+features_tickers = ["AAPL", "MSFT", "JPM", "XOM", "JNJ", "KO", "PG", "WMT", "HD", "PFE"]
+features_start = "2021-01-04"
+features_end = "2023-09-29"
+panel_start = "2022-01-03"
+panel_end = "2023-06-30"

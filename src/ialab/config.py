@@ -50,6 +50,17 @@ class ChecksConfig:
 
 
 @dataclass(frozen=True)
+class FeaturesConfig:
+    horizons: list[int]
+    entry_lag: int
+    momentum_window: int
+    momentum_skip: int
+    reversal_window: int
+    vol_window: int
+    panel_path: Path
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -63,6 +74,12 @@ class FixtureConfig:
     coverage_status_path: Path
     coverage_start: str
     coverage_end: str
+    features_prices_path: Path
+    features_tickers: list[str]
+    features_start: str
+    features_end: str
+    panel_start: str
+    panel_end: str
 
 
 @dataclass(frozen=True)
@@ -70,6 +87,7 @@ class Config:
     prices: PricesConfig
     universe: UniverseConfig
     checks: ChecksConfig
+    features: FeaturesConfig
     fixture: FixtureConfig
 
 
@@ -77,7 +95,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
     with open(path, "rb") as f:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
-    p, c, fx, u = raw["prices"], raw["checks"], raw["fixture"], raw["universe"]
+    p, c, fx, u, ft = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -101,6 +119,15 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             raw_dir=ROOT / p["raw_dir"],
         ),
         checks=ChecksConfig(max_daily_move=float(c["max_daily_move"])),
+        features=FeaturesConfig(
+            horizons=[int(h) for h in ft["horizons"]],
+            entry_lag=int(ft["entry_lag"]),
+            momentum_window=int(ft["momentum_window"]),
+            momentum_skip=int(ft["momentum_skip"]),
+            reversal_window=int(ft["reversal_window"]),
+            vol_window=int(ft["vol_window"]),
+            panel_path=ROOT / ft["panel_path"],
+        ),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
@@ -114,5 +141,11 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             coverage_status_path=ROOT / fx["coverage_status_path"],
             coverage_start=str(fx["coverage_start"]),
             coverage_end=str(fx["coverage_end"]),
+            features_prices_path=ROOT / fx["features_prices_path"],
+            features_tickers=[str(t) for t in fx["features_tickers"]],
+            features_start=str(fx["features_start"]),
+            features_end=str(fx["features_end"]),
+            panel_start=str(fx["panel_start"]),
+            panel_end=str(fx["panel_end"]),
         ),
     )
