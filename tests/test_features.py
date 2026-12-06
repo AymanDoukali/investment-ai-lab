@@ -102,13 +102,16 @@ def test_wide_prices_rejects_bad_inputs():
         wide_prices(bad, px.index)
 
 
-def test_zero_volume_is_flagged_but_not_removed():
+def test_zero_volume_price_is_treated_as_missing_everywhere():
     px = synthetic()
     md, prices = to_inputs(px)
     prices.loc[(prices["ticker"] == "A") & (prices["date"] == px.index[5]), "volume"] = 0.0
     panel = build_panel(md, prices, px.index, FC).set_index(["date", "ticker"])
-    assert panel.loc[(px.index[5], "A"), "zero_volume"] and panel["zero_volume"].sum() == 1
-    assert panel["fwd_ret_2"].notna().sum() > 0  # signal d'alerte seulement : rien n'est retiré (décision D14 en attente)
+    day5 = panel.loc[(px.index[5], "A")]
+    assert day5["zero_volume"] and not day5["has_price"] and np.isnan(day5["target_2"]) and np.isnan(day5["rev"])
+    assert np.isnan(panel.loc[(px.index[4], "A"), "fwd_ret_2"])  # entrée à t+1 = 5 : prix écarté
+    assert np.isnan(panel.loc[(px.index[2], "A"), "fwd_ret_2"])  # sortie à t+3 = 5 : prix écarté
+    assert panel.loc[(px.index[5], "B"), "has_price"] and panel["zero_volume"].sum() == 1
 
 
 def test_row_without_price_at_t_has_no_features_nor_target():
