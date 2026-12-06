@@ -1,0 +1,25 @@
+ticker,price_symbol,valid_from,valid_to,source,status,evidence
+KORS,CPRI,2013-11-13,2018-09-18,c_event,rejected,"683 jours où l'ancien et le nouveau ticker sont tous deux membres; événement C du 2018-12-31 loin de la dernière date membre 2018-09-18, et CPRI n'entre pas dans A juste après"
+HRS,LHX,2010-01-04,2019-05-31,c_event,verified,C ticker_change 2019-06-29 ; prix de LHX depuis 2009-01-02 ; 0 jour de chevauchement
+COG,CTRA,2010-01-04,2021-10-01,c_event,rejected,nouveau symbole sans prix chez Yahoo
+WLTW,WTW,2016-01-05,2022-01-07,c_event,verified,C ticker_change 2022-01-25 ; prix de WTW depuis 2009-01-02 ; 0 jour de chevauchement
+FB,META,2013-12-23,2022-06-08,c_event,verified,C ticker_change 2022-06-09 ; prix de META depuis 2012-05-18 ; 0 jour de chevauchement
+ANTM,ELV,2010-01-04,2022-06-27,c_event,verified,C ticker_change 2022-06-28 ; prix de ELV depuis 2009-01-02 ; 0 jour de chevauchement
+JEC,J,2010-01-04,2019-12-09,c_event,verified,C ticker_change 2022-09-08 ; prix de J depuis 2009-01-02 ; 0 jour de chevauchement
+FI,FISV,2023-06-07,2025-11-10,c_event,verified,C ticker_change 2025-11-11 ; prix de FISV depuis 2009-01-02 ; 0 jour de chevauchement
+RE,EG,2017-06-19,2023-07-07,c_event,verified,C ticker_change 2023-11-08 ; prix de EG depuis 2009-01-02 ; 0 jour de chevauchement
+FLT,CPAY,2018-06-20,2024-03-22,c_event,verified,C ticker_change 2024-03-25 ; prix de CPAY depuis 2010-12-15 ; 0 jour de chevauchement
+CDAY,DAY,2021-09-20,2024-01-31,c_event,rejected,nouveau symbole sans prix chez Yahoo
+BK,BNY,2010-01-04,2026-05-20,c_event,verified,C ticker_change 2026-05-21 ; prix de BNY depuis 2009-01-02 ; 0 jour de chevauchement
+SATS,ECHO,2026-03-23,2026-06-23,c_event,verified,C ticker_change 2026-06-24 ; prix de ECHO depuis 2009-01-02 ; 0 jour de chevauchement
+PSKY,SKYD,2025-08-08,2026-10-23,c_event,verified,C ticker_change 2026-10-06 ; prix de SKYD depuis 2009-01-02 ; 0 jour de chevauchement
+ABC,COR,2010-01-04,2023-08-29,date_chain,verified,"X sort le 2023-08-29, COR (Cencora) entre aussitôt ; C : un seul intervalle pour COR ; entrée d'A 2001-08-30 = entrée C (preuve forte)"
+BEAM,UAA,2010-01-04,2014-04-30,date_chain,proposed,"X sort le 2014-04-30, UAA (Under Armour (Class A)) entre aussitôt ; C : un seul intervalle pour UAA ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+BLL,BALL,2010-01-04,2022-05-09,date_chain,proposed,"X sort le 2022-05-09, BALL (Ball Corporation) entre aussitôt ; C : un seul intervalle pour BALL ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+CA,LIN,2010-01-04,2018-11-05,date_chain,proposed,"X sort le 2018-11-05, LIN (Linde plc) entre aussitôt ; C : un seul intervalle pour LIN ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+LB,BBWI,2010-01-04,2021-08-02,date_chain,proposed,"X sort le 2021-08-02, BBWI (Bath & Body Works, Inc.) entre aussitôt ; C : un seul intervalle pour BBWI ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+MMC,MRSH,2010-01-04,2026-01-13,date_chain,proposed,"X sort le 2026-01-13, MRSH (Marsh McLennan) entre aussitôt ; C : un seul intervalle pour MRSH ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+MYL,VTRS,2010-01-04,2020-11-16,date_chain,verified,"X sort le 2020-11-16, VTRS (Viatris) entre aussitôt ; C : un seul intervalle pour VTRS ; entrée d'A 2004-04-23 = entrée C (preuve forte)"
+PKI,RVTY,2010-01-04,2023-05-15,date_chain,proposed,"X sort le 2023-05-15, RVTY (Revvity) entre aussitôt ; C : un seul intervalle pour RVTY ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+TMK,GL,2010-01-04,2019-08-07,date_chain,proposed,"X sort le 2019-08-07, GL (Globe Life) entre aussitôt ; C : un seul intervalle pour GL ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
+UTX,RTX,2010-01-04,2020-04-02,date_chain,proposed,"X sort le 2020-04-02, RTX (RTX Corporation) entre aussitôt ; C : un seul intervalle pour RTX ; entrée d'A tronquée (preuve faible : un remplacement le même jour donnerait le même signal)"
