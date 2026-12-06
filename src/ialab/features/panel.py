@@ -61,12 +61,15 @@ def build_panel(md: pd.DataFrame, prices: pd.DataFrame, calendar: pd.DatetimeInd
     l'information du jour (pas de normalisation sur le temps, donc pas de fuite).
     """
     adj = wide_prices(prices, calendar)
+    # D14 (option B) : un prix à volume nul (prix figé, symbole réutilisé) est traité comme manquant partout :
+    # variables qui l'utilisent, entrée ou sortie de cible, et ligne du jour. Le volume du jour est connu à la clôture.
+    vol = prices.pivot(index="date", columns="ticker", values="volume").reindex(calendar)
+    adj = adj.mask(vol == 0)
     panel = md[["date", "ticker", "has_price"]].reset_index(drop=True)
     for name, w in baseline_features(adj, fc).items():
         panel[name] = _take(w, panel)
-    # Signal d'alerte seulement (D14 en attente) : Yahoo renvoie parfois des prix figés à volume nul (symboles réutilisés).
-    vol = prices.pivot(index="date", columns="ticker", values="volume").reindex(calendar)
-    panel["zero_volume"] = _take(vol, panel) == 0
+    panel["zero_volume"] = _take(vol, panel) == 0  # trace des jours écartés
+    panel["has_price"] = panel["has_price"] & ~panel["zero_volume"]  # « prix utilisable » : présent ET volume non nul
     for h in fc.horizons:
         panel[f"fwd_ret_{h}"] = _take(forward_returns(adj, h, fc.entry_lag), panel)
     # Un titre sans prix le jour t ne peut pas être classé ce jour-là, même si t-21 ou t+6 ont un prix.
@@ -90,7 +93,7 @@ def exclusion_report(panel: pd.DataFrame, horizon: int) -> pd.DataFrame:
         "sans prix ce jour": (~panel["has_price"]).groupby(year).sum(),
         "cible vide (prix présent)": (panel["has_price"] & t.isna()).groupby(year).sum(),
         "variables vides (prix présent)": (panel["has_price"] & panel[FEATURES].isna().any(axis=1)).groupby(year).sum(),
-        "volume nul (signal)": panel["zero_volume"].groupby(year).sum(),
+        "prix écartés (volume nul)": panel["zero_volume"].groupby(year).sum(),
     })
     g["cible disponible (%)"] = 100 * (1 - (g["sans prix ce jour"] + g["cible vide (prix présent)"]) / g["jours-membres"])
     return g
