@@ -11,7 +11,16 @@ raw_dir = "data/raw/prices"
 [universe]
 index = "sp500"
 start = "2010-01-01"
+# Fin de validité de la composition : A s'arrête au 2026-08-18 ; au-delà on applique les événements de C,
+# fiable jusqu'à la date de son dernier commit (2026-10-23). Option 2 choisie par Ayman (voir D9).
+end = "2026-10-23"
 raw_dir = "data/raw/universe"
+# Prix de l'univers : un an avant `start`, pour les variables à fenêtre longue (momentum 12 mois).
+prices_start = "2009-01-01"
+prices_dir = "data/raw/prices_universe"
+# Son calendrier de séances sert de calendrier de bourse (pas de calendrier officiel installé).
+reference_ticker = "AAPL"
+pause_seconds = 0.1
 
 # Fichiers bruts. La source principale est la première ; la seconde et la troisième servent au recoupement.
 [[universe.files]]
@@ -47,3 +56,8 @@ universe_a_path = "tests/fixtures/universe_a_sample.csv"
 universe_c_path = "tests/fixtures/universe_c_sample.csv"
 universe_start = "2022-01-01"
 universe_end = "2024-12-31"
+# Extrait réel des prix de l'univers pour la mesure de couverture : titres membres sur une courte fenêtre.
+coverage_prices_path = "tests/fixtures/prices_universe_sample.parquet"
+coverage_status_path = "tests/fixtures/prices_universe_status_sample.parquet"
+coverage_start = "2022-01-10"
+coverage_end = "2022-03-31"

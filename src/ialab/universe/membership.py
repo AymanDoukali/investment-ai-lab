@@ -91,6 +91,32 @@ def members_at_intervals(iv: pd.DataFrame, date) -> frozenset:
     return frozenset(iv.loc[m, "symbol"])
 
 
+def extend_with_intervals(snaps: pd.Series, iv: pd.DataFrame, end) -> pd.Series:
+    """Prolonge A après sa dernière date avec les entrées/sorties de C, jusqu'à `end` (option 2 de D9).
+
+    Chaque changement de C devient un instantané. Une dernière ligne à `end` déclare la composition
+    connue jusque-là ; au-delà, `members_at` refuse toujours. Lève une erreur si un événement de C ne
+    colle pas à la liste de A (sortie d'un ticker absent, entrée d'un ticker déjà là) : les deux
+    sources ne nomment pas le même titre, et on ne contourne pas ça en silence.
+    """
+    last, end = snaps.index[-1], pd.Timestamp(end)
+    if end <= last:
+        return snaps
+    ins = iv[(iv["opt-in"] > last) & (iv["opt-in"] <= end)]
+    outs = iv[(iv["opt-out"] > last) & (iv["opt-out"] <= end)]
+    cur, rows = snaps.iloc[-1], {}
+    for d in sorted(set(ins["opt-in"]) | set(outs["opt-out"])):
+        add = set(ins.loc[ins["opt-in"] == d, "symbol"])
+        rem = set(outs.loc[outs["opt-out"] == d, "symbol"])
+        if rem - cur or add & cur:
+            raise ValueError(f"Événement de C incohérent avec A au {d.date()} : "
+                             f"sorties absentes de A {sorted(rem - cur)}, entrées déjà présentes {sorted(add & cur)}")
+        cur = frozenset((cur - rem) | add)
+        rows[d] = cur
+    rows[end] = cur
+    return pd.concat([snaps, pd.Series(rows, name=snaps.name)])
+
+
 # ---------- Recoupement A / C ----------
 
 def compare_sources(snaps: pd.Series, iv: pd.DataFrame, dates) -> pd.DataFrame:

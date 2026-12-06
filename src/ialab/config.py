@@ -33,7 +33,12 @@ class UniverseFile:
 class UniverseConfig:
     index: str
     start: str
+    end: str
     raw_dir: Path
+    prices_start: str
+    prices_dir: Path
+    reference_ticker: str
+    pause_seconds: float
     files: list[UniverseFile]
 
 
@@ -52,6 +57,10 @@ class FixtureConfig:
     universe_c_path: Path
     universe_start: str
     universe_end: str
+    coverage_prices_path: Path
+    coverage_status_path: Path
+    coverage_start: str
+    coverage_end: str
 
 
 @dataclass(frozen=True)
@@ -71,7 +80,12 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         universe=UniverseConfig(
             index=str(u["index"]),
             start=str(u["start"]),
+            end=str(u["end"]),
             raw_dir=ROOT / u["raw_dir"],
+            prices_start=str(u["prices_start"]),
+            prices_dir=ROOT / u["prices_dir"],
+            reference_ticker=str(u["reference_ticker"]),
+            pause_seconds=float(u["pause_seconds"]),
             files=[UniverseFile(str(f["name"]), str(f["repo"]), str(f["branch"]), str(f["path"]))
                    for f in u["files"]],
         ),
@@ -92,5 +106,9 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             universe_c_path=ROOT / fx["universe_c_path"],
             universe_start=str(fx["universe_start"]),
             universe_end=str(fx["universe_end"]),
+            coverage_prices_path=ROOT / fx["coverage_prices_path"],
+            coverage_status_path=ROOT / fx["coverage_status_path"],
+            coverage_start=str(fx["coverage_start"]),
+            coverage_end=str(fx["coverage_end"]),
         ),
     )
