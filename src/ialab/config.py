@@ -36,6 +36,7 @@ class UniverseConfig:
     end: str
     raw_dir: Path
     aliases_path: Path
+    weights_dir: Path
     prices_start: str
     prices_dir: Path
     reference_ticker: str
@@ -84,6 +85,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             end=str(u["end"]),
             raw_dir=ROOT / u["raw_dir"],
             aliases_path=ROOT / u["aliases_path"],
+            weights_dir=ROOT / u["weights_dir"],
             prices_start=str(u["prices_start"]),
             prices_dir=ROOT / u["prices_dir"],
             reference_ticker=str(u["reference_ticker"]),

@@ -17,6 +17,9 @@ end = "2026-10-23"
 raw_dir = "data/raw/universe"
 # Table d'alias ticker -> symbole de prix (versionnée : relue et validée par Ayman).
 aliases_path = "config/ticker_aliases.csv"
+# Poids d'indice par année (un CSV par année : Company, Weight, Ticker). Jeu fourni par Ayman, provenance NON vérifiée,
+# champ Ticker non fiable : on ne s'en sert que par nom de société, pour borner le manque en capitalisation (D12).
+weights_dir = "data/raw/index_weights"
 # Prix de l'univers : un an avant `start`, pour les variables à fenêtre longue (momentum 12 mois).
 prices_start = "2009-01-01"
 prices_dir = "data/raw/prices_universe"
