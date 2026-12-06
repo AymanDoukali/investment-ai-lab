@@ -28,6 +28,17 @@ def test_apply_aliases_refuses_overlap():
         apply_aliases(md, alias("OLD", "NEW", "2020-01-01", "2020-01-01"))
 
 
+def test_a_duplicate_alias_keeps_one_member_day_when_both_listed():
+    # OLD seul le 01-01, puis OLD et NEW listés ensemble les 01-02 et 01-03 (même société comptée deux fois)
+    md = pd.concat([days("OLD", ["2020-01-01", "2020-01-02", "2020-01-03"]), days("NEW", ["2020-01-02", "2020-01-03", "2020-01-06"])])
+    al = alias("OLD", "NEW", "2020-01-01", "2020-01-03")
+    al["source"] = "a_duplicate"
+    out = apply_aliases(md, al)
+    assert out["ticker"].eq("NEW").all() and out["date"].is_unique and len(out) == 4
+    with pytest.raises(ValueError):  # même cas sans le statut a_duplicate : toujours refusé
+        apply_aliases(md, alias("OLD", "NEW", "2020-01-01", "2020-01-03"))
+
+
 def _event(old, new, date):
     return pd.DataFrame({"event_type": ["ticker_change"], "old_symbol": [old], "new_symbol": [new],
                          "event_date": [D(date)]})

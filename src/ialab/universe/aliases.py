@@ -37,10 +37,16 @@ def apply_aliases(md: pd.DataFrame, aliases: pd.DataFrame) -> pd.DataFrame:
 
     Lève une erreur si un couple (date, symbole) apparaît deux fois après remplacement : cela veut
     dire que l'ancien et le nouveau ticker sont membres le même jour, donc que ce n'est pas un alias.
+    Exception : source `a_duplicate` = erreur connue d'A qui compte une même société sous deux tickers.
+    Les jours où les deux sont membres, l'ancien est supprimé (un seul jour-membre) ; ailleurs il est remplacé.
     """
     out = md.copy()
     for a in aliases[aliases["status"] == "verified"].itertuples():
         m = (out["ticker"] == a.ticker) & out["date"].between(a.valid_from, a.valid_to)
+        if a.source == "a_duplicate":
+            both = set(out.loc[out["ticker"] == a.price_symbol, "date"])
+            out = out[~(m & out["date"].isin(both))]
+            m = (out["ticker"] == a.ticker) & out["date"].between(a.valid_from, a.valid_to)
         out.loc[m, "ticker"] = a.price_symbol
     dup = out.duplicated(["date", "ticker"])
     if dup.any():
