@@ -42,3 +42,8 @@ path = "tests/fixtures/prices_sample.parquet"
 tickers = ["AAPL", "MSFT", "JPM"]
 start = "2024-01-02"
 end = "2024-06-28"
+# Extrait réel des fichiers d'univers (copiés des bruts) : fenêtre de la source A, et source C entière (31 Ko).
+universe_a_path = "tests/fixtures/universe_a_sample.csv"
+universe_c_path = "tests/fixtures/universe_c_sample.csv"
+universe_start = "2022-01-01"
+universe_end = "2024-12-31"

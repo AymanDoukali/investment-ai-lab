@@ -48,6 +48,10 @@ class FixtureConfig:
     tickers: list[str]
     start: str
     end: str
+    universe_a_path: Path
+    universe_c_path: Path
+    universe_start: str
+    universe_end: str
 
 
 @dataclass(frozen=True)
@@ -84,5 +88,9 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             tickers=[str(t) for t in fx["tickers"]],
             start=str(fx["start"]),
             end=str(fx["end"]),
+            universe_a_path=ROOT / fx["universe_a_path"],
+            universe_c_path=ROOT / fx["universe_c_path"],
+            universe_start=str(fx["universe_start"]),
+            universe_end=str(fx["universe_end"]),
         ),
     )
