@@ -8,6 +8,30 @@ start = "2015-01-01"
 end = "2026-12-01"
 raw_dir = "data/raw/prices"
 
+[universe]
+index = "sp500"
+start = "2010-01-01"
+raw_dir = "data/raw/universe"
+
+# Fichiers bruts. La source principale est la première ; la seconde et la troisième servent au recoupement.
+[[universe.files]]
+name = "fja05680_sp500_historical"
+repo = "fja05680/sp500"
+branch = "master"
+path = "S&P 500 Historical Components & Changes (Updated).csv"
+
+[[universe.files]]
+name = "unliftedq_sp500_history"
+repo = "unliftedq/index-constitution"
+branch = "main"
+path = "history/sp500.csv"
+
+[[universe.files]]
+name = "unliftedq_events_us"
+repo = "unliftedq/index-constitution"
+branch = "main"
+path = "event/us.csv"
+
 [checks]
 # Un saut quotidien au-delà de ce seuil est suspect (split mal traité ?).
 max_daily_move = 0.5

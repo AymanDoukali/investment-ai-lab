@@ -22,6 +22,22 @@ class PricesConfig:
 
 
 @dataclass(frozen=True)
+class UniverseFile:
+    name: str
+    repo: str
+    branch: str
+    path: str
+
+
+@dataclass(frozen=True)
+class UniverseConfig:
+    index: str
+    start: str
+    raw_dir: Path
+    files: list[UniverseFile]
+
+
+@dataclass(frozen=True)
 class ChecksConfig:
     max_daily_move: float
 
@@ -37,6 +53,7 @@ class FixtureConfig:
 @dataclass(frozen=True)
 class Config:
     prices: PricesConfig
+    universe: UniverseConfig
     checks: ChecksConfig
     fixture: FixtureConfig
 
@@ -45,8 +62,15 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
     with open(path, "rb") as f:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
-    p, c, fx = raw["prices"], raw["checks"], raw["fixture"]
+    p, c, fx, u = raw["prices"], raw["checks"], raw["fixture"], raw["universe"]
     return Config(
+        universe=UniverseConfig(
+            index=str(u["index"]),
+            start=str(u["start"]),
+            raw_dir=ROOT / u["raw_dir"],
+            files=[UniverseFile(str(f["name"]), str(f["repo"]), str(f["branch"]), str(f["path"]))
+                   for f in u["files"]],
+        ),
         prices=PricesConfig(
             source=str(p["source"]),
             tickers=[str(t) for t in p["tickers"]],
