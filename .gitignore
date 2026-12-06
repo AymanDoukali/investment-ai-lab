@@ -1,0 +1,26 @@
+# Instructions privées de travail (décision d'Ayman, 2026-12-06)
+CLAUDE.md
+
+# Secrets
+.env
+
+# Données, modèles, sorties volumineuses (jamais dans Git)
+data/
+models/
+mlruns/
+outputs/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+dist/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Outils
+graphify-out/
+.claude/

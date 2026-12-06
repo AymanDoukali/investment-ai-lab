@@ -1,0 +1,20 @@
+# Paramètres communs. Rien de métier codé en dur dans le package : tout passe par ici.
+
+[prices]
+source = "yfinance"
+tickers = ["AAPL", "MSFT", "JPM", "XOM", "JNJ"]
+start = "2015-01-01"
+# Borne fixe (exclue par yfinance, à vérifier au run) : un téléchargement refait plus tard reste comparable.
+end = "2026-12-01"
+raw_dir = "data/raw/prices"
+
+[checks]
+# Un saut quotidien au-delà de ce seuil est suspect (split mal traité ?).
+max_daily_move = 0.5
+
+[fixture]
+# Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
+path = "tests/fixtures/prices_sample.parquet"
+tickers = ["AAPL", "MSFT", "JPM"]
+start = "2024-01-02"
+end = "2024-06-28"
