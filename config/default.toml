@@ -62,6 +62,16 @@ reversal_window = 5
 vol_window = 20
 panel_path = "data/processed/panel.parquet"
 
+[validation]
+# D15 : les 12 derniers mois de l'univers sont SOUS CLÉ (jamais regardés avant la toute fin ; ouverture unique).
+lock_start = "2025-10-24"
+# Walk-forward à fenêtre croissante : un pli de test par année civile, la première année de test étant celle-ci.
+first_test_year = 2014
+# Un IC du jour sur moins de titres que ce seuil est trop bruité : le jour est ignoré.
+min_stocks_per_day = 20
+# Les cibles à 5 séances se chevauchent : les IC de jours voisins sont corrélés (retard de Newey-West = horizon).
+nw_lag = 5
+
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
 path = "tests/fixtures/prices_sample.parquet"
@@ -85,3 +95,7 @@ features_start = "2021-01-04"
 features_end = "2023-09-29"
 panel_start = "2022-01-03"
 panel_end = "2023-06-30"
+# Découpage de validation sur la fixture (10 titres, 2022-01 → 2023-06) : un seul pli de test, en 2023.
+validation_lock_start = "2023-04-03"
+validation_first_test_year = 2023
+validation_min_stocks_per_day = 5

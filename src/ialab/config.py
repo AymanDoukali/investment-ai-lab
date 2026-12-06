@@ -61,6 +61,14 @@ class FeaturesConfig:
 
 
 @dataclass(frozen=True)
+class ValidationConfig:
+    lock_start: str
+    first_test_year: int
+    min_stocks_per_day: int
+    nw_lag: int
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -80,6 +88,9 @@ class FixtureConfig:
     features_end: str
     panel_start: str
     panel_end: str
+    validation_lock_start: str
+    validation_first_test_year: int
+    validation_min_stocks_per_day: int
 
 
 @dataclass(frozen=True)
@@ -88,6 +99,7 @@ class Config:
     universe: UniverseConfig
     checks: ChecksConfig
     features: FeaturesConfig
+    validation: ValidationConfig
     fixture: FixtureConfig
 
 
@@ -95,7 +107,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
     with open(path, "rb") as f:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
-    p, c, fx, u, ft = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"]
+    p, c, fx, u, ft, va = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"], raw["validation"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -128,6 +140,12 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             vol_window=int(ft["vol_window"]),
             panel_path=ROOT / ft["panel_path"],
         ),
+        validation=ValidationConfig(
+            lock_start=str(va["lock_start"]),
+            first_test_year=int(va["first_test_year"]),
+            min_stocks_per_day=int(va["min_stocks_per_day"]),
+            nw_lag=int(va["nw_lag"]),
+        ),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
@@ -147,5 +165,8 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             features_end=str(fx["features_end"]),
             panel_start=str(fx["panel_start"]),
             panel_end=str(fx["panel_end"]),
+            validation_lock_start=str(fx["validation_lock_start"]),
+            validation_first_test_year=int(fx["validation_first_test_year"]),
+            validation_min_stocks_per_day=int(fx["validation_min_stocks_per_day"]),
         ),
     )
