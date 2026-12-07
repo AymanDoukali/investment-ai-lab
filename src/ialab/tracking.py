@@ -27,6 +27,7 @@ from ialab.config import ROOT, Config  # noqa: E402
 
 # Types scikit-learn que skops doit accepter pour NOS propres fichiers (arbres d'ExtraTrees, optimiseur du MLP).
 TRUSTED_SKLEARN = ["sklearn.tree._tree.Tree", "sklearn.neural_network._stochastic_optimizers.AdamOptimizer"]
+CHECKED_PREFIXES = ("donnees.", "model.", "zoo.", "features.", "validation.")
 SUMMARY_METRICS = {"RankIC par graine (moyenne)": "rankic_par_graine", "écart-type entre graines": "ecart_type_graines",
                    "RankIC du score moyenné": "rankic_score_moyenne", "IC (Pearson) du score moyenné": "ic_pearson_score_moyenne",
                    "ICIR": "icir", "t Newey-West": "t_newey_west", "plis > 0": "plis_positifs",
@@ -68,9 +69,23 @@ def _log_model(model) -> None:
         mlflow.sklearn.log_model(model, name="model", pip_requirements=reqs("scikit-learn"), skops_trusted_types=TRUSTED_SKLEARN)
 
 
+def _load_model(uri: str):
+    flavors = mlflow.models.get_model_info(uri).flavors
+    if "lightgbm" in flavors:
+        return mlflow.lightgbm.load_model(uri)
+    if "catboost" in flavors:
+        return mlflow.catboost.load_model(uri)
+    return mlflow.sklearn.load_model(uri)
+
+
 class _Run:
-    def __init__(self, label: str, exp_id: str):
-        self.label, self.exp_id = label, exp_id
+    def __init__(self, label: str, exp_id: str, done: dict | None = None):
+        self.label, self.exp_id, self.done = label, exp_id, done or {}
+
+    def reuse(self, fold, seed: int):
+        """Modèle déjà conservé par une exécution interrompue : (modèle rechargé, secondes d'entraînement d'origine) ou None."""
+        r = self.done.get((fold.name, seed))
+        return None if r is None else (_load_model(f"runs:/{r.info.run_id}/model"), r.data.metrics["secondes"])
 
     def on_model(self, fold, seed: int, model, row: dict) -> None:
         """Conserve un modèle (un pli, une graine) : paramètres, période, mesures d'entraînement, modèle rechargeable."""
@@ -104,11 +119,34 @@ class Tracking:
         self.exp_id = exp.experiment_id if exp else mlflow.create_experiment(cfg.tracking.experiment, artifact_location=(d / "artifacts").resolve().as_uri())
         self.cfg, self.params, self.hash_files, self.store = cfg, dict(params or {}), hash_files or {}, d
 
+    def _interrupted(self, label: str, params: dict):
+        """Dernier run parent de la série s'il n'est pas terminé (interruption), sinon None. Refuse si la configuration ou les
+        données ont changé : mélanger des modèles de deux configurations donnerait une série incohérente."""
+        runs = mlflow.MlflowClient().search_runs([self.exp_id], f"tags.`ialab.label` = '{label}' and tags.`ialab.role` = 'parent'",
+                                                 order_by=["attributes.start_time DESC"], max_results=1)
+        if not runs or runs[0].info.status == "FINISHED":
+            return None
+        old = runs[0].data.params
+        # Seuls comptent les hyperparamètres et les empreintes des données : `origine`, `famille`, `git.*` sont descriptifs.
+        diff = {k: (old.get(k), v) for k, v in params.items() if k.startswith(CHECKED_PREFIXES) and old.get(k) != str(v)}
+        if diff:
+            raise ValueError(f"Reprise impossible : configuration ou données changées depuis l'exécution interrompue : {diff}")
+        return runs[0]
+
     @contextmanager
-    def start(self, label: str):
+    def start(self, label: str, resume: bool = False):
         params = {**_git(), **{f"donnees.{k}": sha256(p) for k, p in self.hash_files.items()}, **self.params,
                   **_flat("model", self.cfg.model), **_flat("zoo", self.cfg.zoo), **_flat("features", self.cfg.features),
                   **_flat("validation", self.cfg.validation)}
+        prev = self._interrupted(label, params) if resume else None
+        if prev:  # on continue le même run parent ; ses modèles terminés sont rechargés, pas réentraînés
+            kids = mlflow.MlflowClient().search_runs([self.exp_id], f"tags.mlflow.parentRunId = '{prev.info.run_id}' and attributes.status = 'FINISHED'",
+                                                     max_results=10000)
+            done = {(r.data.tags["ialab.fold"], int(r.data.tags["ialab.seed"])): r for r in kids if r.data.tags.get("ialab.role") == "model"}
+            with mlflow.start_run(run_id=prev.info.run_id):
+                mlflow.set_tag("ialab.reprise", "oui")
+                yield _Run(label, self.exp_id, done)
+            return
         with mlflow.start_run(experiment_id=self.exp_id, run_name=label, tags={"ialab.label": label, "ialab.role": "parent"}) as parent:
             mlflow.log_params(params)
             mlflow.log_artifact(str(ROOT / "config" / "default.toml"), "config")

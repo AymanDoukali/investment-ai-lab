@@ -32,31 +32,40 @@ def _norm(x: np.ndarray) -> np.ndarray:
     return x / max(x.sum(), 1e-12)
 
 
+def _score(model: str, m, Xte, zc: ZooConfig, threads: int):
+    """(prédictions de test, importance normalisée ou None, nombre d'arbres ou None) d'un modèle DÉJÀ ajusté.
+    Séparé de l'ajustement pour pouvoir rejouer un modèle rechargé depuis MLflow (reprise d'un entraînement interrompu)."""
+    if model == "ridge":
+        return m.predict(Xte), _norm(m.coef_), None
+    if model == "extratrees":
+        return m.predict(Xte), _norm(m.feature_importances_), zc.et_n_estimators
+    if model == "catboost":
+        return m.predict(Xte), _norm(m.get_feature_importance()), zc.cb_iterations
+    if model == "lambdarank":
+        return m.predict(Xte, num_threads=threads), _norm(m.feature_importance("gain")), zc.rank_n_estimators
+    return m.predict(Xte), None, None  # mlp : ni arbres ni importance
+
+
 def fit_predict(model: str, Xtr, ytr, dtr, Xte, zc: ZooConfig, mc: ModelConfig, seed: int, threads: int):
     """(prédictions de test, importance normalisée ou None, nombre d'arbres ou None, modèle ajusté)."""
     if model == "ridge":
         from sklearn.linear_model import Ridge
         m = Ridge(alpha=zc.ridge_alpha).fit(Xtr, ytr)
-        return m.predict(Xte), _norm(m.coef_), None, m
-    if model == "extratrees":
+    elif model == "extratrees":
         from sklearn.ensemble import ExtraTreesRegressor
         m = ExtraTreesRegressor(n_estimators=zc.et_n_estimators, min_samples_leaf=zc.et_min_samples_leaf,
                                 max_features=zc.et_max_features, n_jobs=threads, random_state=seed).fit(Xtr, ytr)
-        return m.predict(Xte), _norm(m.feature_importances_), zc.et_n_estimators, m
-    if model == "catboost":
+    elif model == "catboost":
         from catboost import CatBoostRegressor
         m = CatBoostRegressor(iterations=zc.cb_iterations, depth=zc.cb_depth, learning_rate=zc.cb_learning_rate, loss_function="RMSE",
                               random_seed=seed, thread_count=threads, verbose=0, allow_writing_files=False).fit(Xtr, ytr)
-        return m.predict(Xte), _norm(m.get_feature_importance()), zc.cb_iterations, m
-    if model == "lambdarank":
+    elif model == "lambdarank":
         # Les lignes sont triées par date : un groupe = un jour (le classement se juge à l'intérieur d'un jour).
         _, groups = np.unique(dtr, return_counts=True)
         params = lgb_params(mc, seed, threads) | {"objective": "lambdarank", "lambdarank_truncation_level": zc.rank_truncation,
                                                    "label_gain": list(range(zc.rank_levels))}
-        ds = lgb.Dataset(Xtr, rank_labels(ytr, zc.rank_levels), group=groups)
-        b = lgb.train(params, ds, num_boost_round=zc.rank_n_estimators)
-        return b.predict(Xte, num_threads=threads), _norm(b.feature_importance("gain")), zc.rank_n_estimators, b
-    if model == "mlp":
+        m = lgb.train(params, lgb.Dataset(Xtr, rank_labels(ytr, zc.rank_levels), group=groups), num_boost_round=zc.rank_n_estimators)
+    elif model == "mlp":
         from sklearn.exceptions import ConvergenceWarning
         from sklearn.neural_network import MLPRegressor
         m = MLPRegressor(hidden_layer_sizes=tuple(zc.mlp_hidden), activation="relu", solver="adam", learning_rate_init=zc.mlp_learning_rate,
@@ -64,16 +73,18 @@ def fit_predict(model: str, Xtr, ytr, dtr, Xte, zc: ZooConfig, mc: ModelConfig, 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)  # 15 époques fixées d'avance : l'arrêt avant convergence est voulu
             m.fit(Xtr, ytr)
-        return m.predict(Xte), None, None, m
-    raise ValueError(f"Modèle inconnu : {model} (attendu : {MODELS})")
+    else:
+        raise ValueError(f"Modèle inconnu : {model} (attendu : {MODELS})")
+    return (*_score(model, m, Xte, zc, threads), m)
 
 
 def walk_forward(model: str, panel: pd.DataFrame, feats: pd.DataFrame, split: Split, calendar: pd.DatetimeIndex, mc: ModelConfig,
-                 zc: ZooConfig, horizon: int, threads: int, n_seeds: int | None = None, on_model=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+                 zc: ZooConfig, horizon: int, threads: int, n_seeds: int | None = None, on_model=None, reuse=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Même contrat que `lgbm.walk_forward` : (prédictions de test, informations par pli et graine, importances par pli).
 
     Un modèle par pli (D15), entraîné sur le passé purgé ; rien de la période sous clé n'est lu.
     Le ridge est déterministe : une seule graine. `on_model(fold, seed, model, row)` : suivi MLflow (D19).
+    `reuse(fold, seed)` : (modèle déjà entraîné, secondes d'origine) ou None ; sert à reprendre une exécution interrompue sans réentraîner.
     """
     if not (panel["date"].to_numpy() == feats["date"].to_numpy()).all() or not (panel["ticker"].to_numpy() == feats["ticker"].to_numpy()).all():
         raise ValueError("panel et variables ne sont pas alignés ligne à ligne")
@@ -98,15 +109,20 @@ def walk_forward(model: str, panel: pd.DataFrame, feats: pd.DataFrame, split: Sp
         out = pd.DataFrame({"date": panel["date"][te].to_numpy(), "ticker": panel["ticker"][te].to_numpy()})
         imp = np.zeros(len(names))
         for k, seed in enumerate(seeds):
-            t0 = time.time()
-            with threadpool_limits(limits=threads):
-                p, g, n_trees, fitted = fit_predict(model, Xtr, ytr, dtr, Xte, zc, mc, seed, threads)
+            t0, kept = time.time(), reuse(f, seed) if reuse else None
+            if kept:
+                fitted, secs = kept
+                p, g, n_trees = _score(model, fitted, Xte, zc, threads)
+            else:
+                with threadpool_limits(limits=threads):
+                    p, g, n_trees, fitted = fit_predict(model, Xtr, ytr, dtr, Xte, zc, mc, seed, threads)
+                secs = round(time.time() - t0, 1)
             out[f"pred_s{k}"] = p
             imp += g if g is not None else np.nan
             info.append({"pli": f.name, "graine": seed, "lignes entraînement": int(tr.sum()), "lignes test": int(te.sum()),
-                         "arbres": n_trees if n_trees is not None else np.nan, "secondes": round(time.time() - t0, 1),
+                         "arbres": n_trees if n_trees is not None else np.nan, "secondes": secs,
                          "dernière date d'entraînement": panel["date"][tr].max()})
-            if on_model:
+            if on_model and not kept:  # un modèle repris est déjà conservé
                 on_model(fold=f, seed=seed, model=fitted, row=info[-1])
         out["pred_mean"] = out[[f"pred_s{k}" for k in range(len(seeds))]].mean(axis=1)
         preds.append(out)
@@ -155,7 +171,7 @@ def paired_table(dev: pd.DataFrame, runs: dict[str, pd.DataFrame], vc: Validatio
 
 
 def _main() -> None:
-    """`uv run python -m ialab.models.zoo --threads 4 [--models ridge extratrees ...]` (RUN RÉEL, calcul local)."""
+    """`uv run python -m ialab.models.zoo --threads 4 [--models ridge extratrees ...] [--resume]` (RUN RÉEL, calcul local)."""
     import argparse
 
     from ialab.config import load_config
@@ -168,6 +184,7 @@ def _main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, required=True)
     ap.add_argument("--models", nargs="+", default=list(MODELS))
+    ap.add_argument("--resume", action="store_true", help="reprendre une série interrompue : les modèles déjà conservés dans MLflow ne sont pas réentraînés")
     ap.add_argument("--no-mlflow", action="store_true", help="ne pas conserver les modèles (par défaut : chaque modèle est conservé dans MLflow)")
     a = ap.parse_args()
     cfg = load_config()
@@ -179,7 +196,7 @@ def _main() -> None:
         track = None if a.no_mlflow else Tracking(cfg, {"famille": m, "jeu": "prix12", "origine": "ialab.models.zoo"},
                                                   {"panel": cfg.features.panel_path, "features_prix12": features_path(cfg, "prix12")})
         _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}", fn=walk_forward, track=track, model=m, panel=panel, feats=feats, split=split,
-                                calendar=full, mc=cfg.model, zc=cfg.zoo, horizon=cfg.features.horizons[0], threads=a.threads)
+                                calendar=full, mc=cfg.model, zc=cfg.zoo, horizon=cfg.features.horizons[0], threads=a.threads, resume=a.resume)
         print(m, f"{time.time() - t0:.0f} s", "modèles :", len(info))
 
 

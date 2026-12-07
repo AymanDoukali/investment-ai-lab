@@ -108,17 +108,18 @@ def walk_forward(panel: pd.DataFrame, feats: pd.DataFrame, split: Split, calenda
     return pd.concat(preds, ignore_index=True), pd.DataFrame(info), pd.concat(imps, ignore_index=True)
 
 
-def run_cached(cache: Path | None, label: str, fn=None, track=None, **kw) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def run_cached(cache: Path | None, label: str, fn=None, track=None, resume: bool = False, **kw) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Charge `{cache}/{label}_*.parquet` s'il existe, sinon calcule `fn(**kw)` (par défaut `walk_forward`) et enregistre
     (cache=None : jamais enregistré). `track` (ialab.tracking.Tracking) : chaque modèle entraîné est conservé dans MLflow ;
-    un résultat relu depuis le cache n'entraîne rien, donc ne conserve rien."""
+    un résultat relu depuis le cache n'entraîne rien, donc ne conserve rien.
+    `resume` : reprend la dernière série interrompue (modèles déjà conservés rechargés, non réentraînés ; `fn` doit accepter `reuse`)."""
     paths = [cache / f"{label}_{k}.parquet" for k in ("preds", "info", "imp")] if cache else None
     if paths and all(p.exists() for p in paths):
         return tuple(pd.read_parquet(p) for p in paths)  # type: ignore[return-value]
     fn = fn or walk_forward
     if track:
-        with track.start(label) as run:
-            res = fn(on_model=run.on_model, **kw)
+        with track.start(label, resume=resume) as run:
+            res = fn(on_model=run.on_model, **({"reuse": run.reuse} if resume else {}), **kw)
             run.log_results(*res)
     else:
         res = fn(**kw)
