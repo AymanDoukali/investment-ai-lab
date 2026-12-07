@@ -72,3 +72,33 @@ def test_log_summary_reports_series_without_a_run(track):
     assert track.log_summary(summ, mapping={"ridge": "sum_ridge"}) == ["ensemble"]  # l'ensemble n'est pas un modèle entraîné
     parent = _runs(track, "sum_ridge", "parent")[0]
     assert mlflow.MlflowClient().get_run(parent.info.run_id).data.metrics["rankic_score_moyenne"] == pytest.approx(0.01)
+
+
+def test_resume_reloads_persisted_models_and_trains_only_the_missing_ones(track, monkeypatch):
+    import ialab.models.zoo as zoo
+    panel, feats = _data(True, nan_share=0.05)
+    kw = dict(model="lambdarank", panel=panel, feats=feats, split=SPLIT, calendar=CAL, mc=MC, zc=ZC, horizon=5, threads=2)
+    ref, ref_info, _ = walk_forward(**kw)  # série jamais interrompue : la référence
+    total = len(ref_info)
+
+    def crashing(on_model, **k):  # simule une interruption après 3 modèles conservés
+        n = []
+        def hook(**m):
+            on_model(**m)
+            n.append(1)
+            if len(n) == 3:
+                raise RuntimeError("interruption")
+        return walk_forward(on_model=hook, **k)
+    with pytest.raises(RuntimeError):
+        run_cached(None, "resume_lr", fn=crashing, track=track, **kw)
+    assert len(_runs(track, "resume_lr", "model")) == 3
+
+    fits = []
+    real = zoo.fit_predict
+    monkeypatch.setattr(zoo, "fit_predict", lambda *a, **k: fits.append(1) or real(*a, **k))
+    preds, info, _ = run_cached(None, "resume_lr", fn=walk_forward, track=track, resume=True, **kw)
+    assert len(fits) == total - 3  # les 3 modèles déjà conservés ne sont PAS réentraînés
+    assert len(_runs(track, "resume_lr", "model")) == total and len(_runs(track, "resume_lr", "parent")) == 1  # pas de doublon
+    assert np.allclose(preds.sort_values(["date", "ticker"])["pred_mean"].to_numpy(), ref.sort_values(["date", "ticker"])["pred_mean"].to_numpy(), atol=1e-6)
+    assert (info["secondes"] >= 0).all() and list(info["graine"]) == list(ref_info["graine"])
+
