@@ -108,6 +108,12 @@ class ZooConfig:
 
 
 @dataclass(frozen=True)
+class TrackingConfig:
+    experiment: str
+    dir: Path
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -153,6 +159,7 @@ class Config:
     validation: ValidationConfig
     model: ModelConfig
     zoo: ZooConfig
+    tracking: TrackingConfig
     fixture: FixtureConfig
 
 
@@ -161,7 +168,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
     p, c, fx, u, ft, va = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"], raw["validation"]
-    m, z = raw["model"], raw["zoo"]
+    m, z, tr = raw["model"], raw["zoo"], raw["tracking"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -235,6 +242,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             mlp_batch_size=int(z["mlp_batch_size"]),
             mlp_epochs=int(z["mlp_epochs"]),
         ),
+        tracking=TrackingConfig(experiment=str(tr["experiment"]), dir=ROOT / tr["dir"]),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
