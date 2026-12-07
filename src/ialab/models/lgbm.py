@@ -105,12 +105,13 @@ def walk_forward(panel: pd.DataFrame, feats: pd.DataFrame, split: Split, calenda
     return pd.concat(preds, ignore_index=True), pd.DataFrame(info), pd.concat(imps, ignore_index=True)
 
 
-def run_cached(cache: Path | None, label: str, **kw) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Charge `{cache}/{label}_*.parquet` s'il existe, sinon calcule et enregistre (cache=None : jamais enregistré)."""
+def run_cached(cache: Path | None, label: str, fn=None, **kw) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Charge `{cache}/{label}_*.parquet` s'il existe, sinon calcule `fn(**kw)` (par défaut `walk_forward`) et enregistre
+    (cache=None : jamais enregistré)."""
     paths = [cache / f"{label}_{k}.parquet" for k in ("preds", "info", "imp")] if cache else None
     if paths and all(p.exists() for p in paths):
         return tuple(pd.read_parquet(p) for p in paths)  # type: ignore[return-value]
-    res = walk_forward(**kw)
+    res = (fn or walk_forward)(**kw)
     if paths:
         cache.mkdir(parents=True, exist_ok=True)
         for p, d in zip(paths, res):
