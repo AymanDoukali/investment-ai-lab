@@ -88,6 +88,26 @@ class ModelConfig:
 
 
 @dataclass(frozen=True)
+class ZooConfig:
+    neutral_rank: float
+    n_seeds: int
+    ridge_alpha: float
+    et_n_estimators: int
+    et_min_samples_leaf: int
+    et_max_features: float
+    cb_iterations: int
+    cb_depth: int
+    cb_learning_rate: float
+    rank_levels: int
+    rank_truncation: int
+    rank_n_estimators: int
+    mlp_hidden: list[int]
+    mlp_learning_rate: float
+    mlp_batch_size: int
+    mlp_epochs: int
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -116,6 +136,12 @@ class FixtureConfig:
     model_max_trees_early: int
     model_early_stopping_rounds: int
     model_inner_valid_sessions: int
+    zoo_n_seeds: int
+    zoo_et_n_estimators: int
+    zoo_et_min_samples_leaf: int
+    zoo_cb_iterations: int
+    zoo_rank_n_estimators: int
+    zoo_mlp_epochs: int
 
 
 @dataclass(frozen=True)
@@ -126,6 +152,7 @@ class Config:
     features: FeaturesConfig
     validation: ValidationConfig
     model: ModelConfig
+    zoo: ZooConfig
     fixture: FixtureConfig
 
 
@@ -134,7 +161,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
     p, c, fx, u, ft, va = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"], raw["validation"]
-    m = raw["model"]
+    m, z = raw["model"], raw["zoo"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -190,6 +217,24 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             features_dir=ROOT / m["features_dir"],
             oof_dir=ROOT / m["oof_dir"],
         ),
+        zoo=ZooConfig(
+            neutral_rank=float(z["neutral_rank"]),
+            n_seeds=int(z["n_seeds"]),
+            ridge_alpha=float(z["ridge_alpha"]),
+            et_n_estimators=int(z["et_n_estimators"]),
+            et_min_samples_leaf=int(z["et_min_samples_leaf"]),
+            et_max_features=float(z["et_max_features"]),
+            cb_iterations=int(z["cb_iterations"]),
+            cb_depth=int(z["cb_depth"]),
+            cb_learning_rate=float(z["cb_learning_rate"]),
+            rank_levels=int(z["rank_levels"]),
+            rank_truncation=int(z["rank_truncation"]),
+            rank_n_estimators=int(z["rank_n_estimators"]),
+            mlp_hidden=[int(h) for h in z["mlp_hidden"]],
+            mlp_learning_rate=float(z["mlp_learning_rate"]),
+            mlp_batch_size=int(z["mlp_batch_size"]),
+            mlp_epochs=int(z["mlp_epochs"]),
+        ),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
@@ -218,5 +263,11 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             model_max_trees_early=int(fx["model_max_trees_early"]),
             model_early_stopping_rounds=int(fx["model_early_stopping_rounds"]),
             model_inner_valid_sessions=int(fx["model_inner_valid_sessions"]),
+            zoo_n_seeds=int(fx["zoo_n_seeds"]),
+            zoo_et_n_estimators=int(fx["zoo_et_n_estimators"]),
+            zoo_et_min_samples_leaf=int(fx["zoo_et_min_samples_leaf"]),
+            zoo_cb_iterations=int(fx["zoo_cb_iterations"]),
+            zoo_rank_n_estimators=int(fx["zoo_rank_n_estimators"]),
+            zoo_mlp_epochs=int(fx["zoo_mlp_epochs"]),
         ),
     )

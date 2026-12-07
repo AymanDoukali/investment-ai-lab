@@ -93,6 +93,27 @@ inner_valid_sessions = 252
 features_dir = "data/processed/features"
 oof_dir = "data/processed/oof"
 
+[zoo]
+# D18 : variantes du socle sur prix12. Hyperparamètres fixés D'AVANCE, avant d'avoir vu le moindre IC (D1 option A).
+# Valeur neutre mise à la place d'un rang manquant pour les modèles qui n'acceptent pas les vides (ridge, ExtraTrees, MLP).
+neutral_rank = 0.5
+n_seeds = 5
+ridge_alpha = 1.0
+et_n_estimators = 100
+et_min_samples_leaf = 1000
+et_max_features = 0.5
+cb_iterations = 300
+cb_depth = 6
+cb_learning_rate = 0.05
+# LambdaRank (LightGBM) : étiquettes = quintiles du jour ; gains linéaires 0..niveaux-1 pour traiter TOUT le classement.
+rank_levels = 5
+rank_truncation = 100
+rank_n_estimators = 300
+mlp_hidden = [64, 32]
+mlp_learning_rate = 0.001
+mlp_batch_size = 4096
+mlp_epochs = 15
+
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
 path = "tests/fixtures/prices_sample.parquet"
@@ -127,3 +148,10 @@ model_n_seeds = 2
 model_max_trees_early = 60
 model_early_stopping_rounds = 10
 model_inner_valid_sessions = 60
+# Variantes du socle sur la fixture : test de fumée seulement.
+zoo_n_seeds = 2
+zoo_et_n_estimators = 10
+zoo_et_min_samples_leaf = 20
+zoo_cb_iterations = 20
+zoo_rank_n_estimators = 20
+zoo_mlp_epochs = 3
