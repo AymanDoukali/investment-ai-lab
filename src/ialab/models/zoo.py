@@ -33,21 +33,21 @@ def _norm(x: np.ndarray) -> np.ndarray:
 
 
 def fit_predict(model: str, Xtr, ytr, dtr, Xte, zc: ZooConfig, mc: ModelConfig, seed: int, threads: int):
-    """(prédictions de test, importance normalisée ou None, nombre d'arbres ou None)."""
+    """(prédictions de test, importance normalisée ou None, nombre d'arbres ou None, modèle ajusté)."""
     if model == "ridge":
         from sklearn.linear_model import Ridge
         m = Ridge(alpha=zc.ridge_alpha).fit(Xtr, ytr)
-        return m.predict(Xte), _norm(m.coef_), None
+        return m.predict(Xte), _norm(m.coef_), None, m
     if model == "extratrees":
         from sklearn.ensemble import ExtraTreesRegressor
         m = ExtraTreesRegressor(n_estimators=zc.et_n_estimators, min_samples_leaf=zc.et_min_samples_leaf,
                                 max_features=zc.et_max_features, n_jobs=threads, random_state=seed).fit(Xtr, ytr)
-        return m.predict(Xte), _norm(m.feature_importances_), zc.et_n_estimators
+        return m.predict(Xte), _norm(m.feature_importances_), zc.et_n_estimators, m
     if model == "catboost":
         from catboost import CatBoostRegressor
         m = CatBoostRegressor(iterations=zc.cb_iterations, depth=zc.cb_depth, learning_rate=zc.cb_learning_rate, loss_function="RMSE",
                               random_seed=seed, thread_count=threads, verbose=0, allow_writing_files=False).fit(Xtr, ytr)
-        return m.predict(Xte), _norm(m.get_feature_importance()), zc.cb_iterations
+        return m.predict(Xte), _norm(m.get_feature_importance()), zc.cb_iterations, m
     if model == "lambdarank":
         # Les lignes sont triées par date : un groupe = un jour (le classement se juge à l'intérieur d'un jour).
         _, groups = np.unique(dtr, return_counts=True)
@@ -55,7 +55,7 @@ def fit_predict(model: str, Xtr, ytr, dtr, Xte, zc: ZooConfig, mc: ModelConfig, 
                                                    "label_gain": list(range(zc.rank_levels))}
         ds = lgb.Dataset(Xtr, rank_labels(ytr, zc.rank_levels), group=groups)
         b = lgb.train(params, ds, num_boost_round=zc.rank_n_estimators)
-        return b.predict(Xte, num_threads=threads), _norm(b.feature_importance("gain")), zc.rank_n_estimators
+        return b.predict(Xte, num_threads=threads), _norm(b.feature_importance("gain")), zc.rank_n_estimators, b
     if model == "mlp":
         from sklearn.exceptions import ConvergenceWarning
         from sklearn.neural_network import MLPRegressor
@@ -64,16 +64,16 @@ def fit_predict(model: str, Xtr, ytr, dtr, Xte, zc: ZooConfig, mc: ModelConfig, 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)  # 15 époques fixées d'avance : l'arrêt avant convergence est voulu
             m.fit(Xtr, ytr)
-        return m.predict(Xte), None, None
+        return m.predict(Xte), None, None, m
     raise ValueError(f"Modèle inconnu : {model} (attendu : {MODELS})")
 
 
 def walk_forward(model: str, panel: pd.DataFrame, feats: pd.DataFrame, split: Split, calendar: pd.DatetimeIndex, mc: ModelConfig,
-                 zc: ZooConfig, horizon: int, threads: int, n_seeds: int | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+                 zc: ZooConfig, horizon: int, threads: int, n_seeds: int | None = None, on_model=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Même contrat que `lgbm.walk_forward` : (prédictions de test, informations par pli et graine, importances par pli).
 
     Un modèle par pli (D15), entraîné sur le passé purgé ; rien de la période sous clé n'est lu.
-    Le ridge est déterministe : une seule graine.
+    Le ridge est déterministe : une seule graine. `on_model(fold, seed, model, row)` : suivi MLflow (D19).
     """
     if not (panel["date"].to_numpy() == feats["date"].to_numpy()).all() or not (panel["ticker"].to_numpy() == feats["ticker"].to_numpy()).all():
         raise ValueError("panel et variables ne sont pas alignés ligne à ligne")
@@ -100,12 +100,14 @@ def walk_forward(model: str, panel: pd.DataFrame, feats: pd.DataFrame, split: Sp
         for k, seed in enumerate(seeds):
             t0 = time.time()
             with threadpool_limits(limits=threads):
-                p, g, n_trees = fit_predict(model, Xtr, ytr, dtr, Xte, zc, mc, seed, threads)
+                p, g, n_trees, fitted = fit_predict(model, Xtr, ytr, dtr, Xte, zc, mc, seed, threads)
             out[f"pred_s{k}"] = p
             imp += g if g is not None else np.nan
             info.append({"pli": f.name, "graine": seed, "lignes entraînement": int(tr.sum()), "lignes test": int(te.sum()),
                          "arbres": n_trees if n_trees is not None else np.nan, "secondes": round(time.time() - t0, 1),
                          "dernière date d'entraînement": panel["date"][tr].max()})
+            if on_model:
+                on_model(fold=f, seed=seed, model=fitted, row=info[-1])
         out["pred_mean"] = out[[f"pred_s{k}" for k in range(len(seeds))]].mean(axis=1)
         preds.append(out)
         imps.append(pd.DataFrame({"pli": f.name, "variable": names, "part du gain": imp / len(seeds)}))
@@ -160,11 +162,13 @@ def _main() -> None:
     from ialab.features.panel import build_full_panel
     from ialab.features.sets import features_path
     from ialab.models.lgbm import run_cached
+    from ialab.tracking import Tracking
     from ialab.validation.splits import make_split
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, required=True)
     ap.add_argument("--models", nargs="+", default=list(MODELS))
+    ap.add_argument("--no-mlflow", action="store_true", help="ne pas conserver les modèles (par défaut : chaque modèle est conservé dans MLflow)")
     a = ap.parse_args()
     cfg = load_config()
     panel, _, full = build_full_panel(cfg)
@@ -172,7 +176,9 @@ def _main() -> None:
     feats = pd.read_parquet(features_path(cfg, "prix12"))
     for m in a.models:
         t0 = time.time()
-        _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}", fn=walk_forward, model=m, panel=panel, feats=feats, split=split,
+        track = None if a.no_mlflow else Tracking(cfg, {"famille": m, "jeu": "prix12", "origine": "ialab.models.zoo"},
+                                                  {"panel": cfg.features.panel_path, "features_prix12": features_path(cfg, "prix12")})
+        _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}", fn=walk_forward, track=track, model=m, panel=panel, feats=feats, split=split,
                                 calendar=full, mc=cfg.model, zc=cfg.zoo, horizon=cfg.features.horizons[0], threads=a.threads)
         print(m, f"{time.time() - t0:.0f} s", "modèles :", len(info))
 

@@ -55,11 +55,12 @@ def _best_trees(dsa: lgb.Dataset, dsv: lgb.Dataset, mc: ModelConfig, seed: int, 
 
 def walk_forward(panel: pd.DataFrame, feats: pd.DataFrame, split: Split, calendar: pd.DatetimeIndex, mc: ModelConfig,
                  horizon: int, threads: int, tuning: str = "fixed", n_seeds: int | None = None,
-                 n_estimators: int | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+                 n_estimators: int | None = None, on_model=None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Renvoie (prédictions de test, informations par pli et graine, importances moyennes par pli).
 
     `feats` : mêmes lignes que `panel`, dans le même ordre (clés date, ticker), colonnes = variables.
     `n_seeds`, `n_estimators` : surcharges (fixture), sinon la configuration.
+    `on_model(fold, seed, model, row)` : appelé après chaque modèle entraîné (suivi MLflow, D19).
     """
     if tuning not in ("fixed", "early"):
         raise ValueError(tuning)
@@ -99,19 +100,28 @@ def walk_forward(panel: pd.DataFrame, feats: pd.DataFrame, split: Split, calenda
             gain += g / max(g.sum(), 1e-12)
             info.append({"pli": f.name, "graine": seed, "lignes entraînement": int(tr.sum()), "lignes test": int(te.sum()),
                          "arbres": n_trees, "secondes": round(time.time() - t0, 1), "dernière date d'entraînement": panel["date"][tr].max()})
+            if on_model:
+                on_model(fold=f, seed=seed, model=booster, row=info[-1])
         out["pred_mean"] = out[[f"pred_s{k}" for k in range(len(seeds))]].mean(axis=1)
         preds.append(out)
         imps.append(pd.DataFrame({"pli": f.name, "variable": names, "part du gain": gain / len(seeds)}))
     return pd.concat(preds, ignore_index=True), pd.DataFrame(info), pd.concat(imps, ignore_index=True)
 
 
-def run_cached(cache: Path | None, label: str, fn=None, **kw) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def run_cached(cache: Path | None, label: str, fn=None, track=None, **kw) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Charge `{cache}/{label}_*.parquet` s'il existe, sinon calcule `fn(**kw)` (par défaut `walk_forward`) et enregistre
-    (cache=None : jamais enregistré)."""
+    (cache=None : jamais enregistré). `track` (ialab.tracking.Tracking) : chaque modèle entraîné est conservé dans MLflow ;
+    un résultat relu depuis le cache n'entraîne rien, donc ne conserve rien."""
     paths = [cache / f"{label}_{k}.parquet" for k in ("preds", "info", "imp")] if cache else None
     if paths and all(p.exists() for p in paths):
         return tuple(pd.read_parquet(p) for p in paths)  # type: ignore[return-value]
-    res = (fn or walk_forward)(**kw)
+    fn = fn or walk_forward
+    if track:
+        with track.start(label) as run:
+            res = fn(on_model=run.on_model, **kw)
+            run.log_results(*res)
+    else:
+        res = fn(**kw)
     if paths:
         cache.mkdir(parents=True, exist_ok=True)
         for p, d in zip(paths, res):
@@ -166,6 +176,7 @@ def _main() -> None:
     from ialab.config import load_config
     from ialab.features.panel import build_full_panel
     from ialab.features.sets import SET_NAMES, features_path
+    from ialab.tracking import Tracking
     from ialab.validation.splits import make_split
 
     ap = argparse.ArgumentParser()
@@ -173,6 +184,7 @@ def _main() -> None:
     ap.add_argument("--sets", nargs="+", default=list(SET_NAMES))
     ap.add_argument("--tunings", nargs="+", default=["fixed", "early"])
     ap.add_argument("--folds", type=int, default=None, help="n'exécuter que les n premiers plis (mesure de durée)")
+    ap.add_argument("--no-mlflow", action="store_true", help="ne pas conserver les modèles (par défaut : chaque modèle est conservé dans MLflow)")
     a = ap.parse_args()
     cfg = load_config()
     panel, _, full = build_full_panel(cfg)
@@ -185,7 +197,9 @@ def _main() -> None:
         for t in a.tunings:
             t0 = time.time()
             label = f"{s}_{t}" + (f"_{a.folds}plis" if a.folds else "")
-            _, info, _ = run_cached(cfg.model.oof_dir, label, panel=panel, feats=feats, split=split, calendar=full, mc=cfg.model,
+            track = None if a.no_mlflow else Tracking(cfg, {"jeu": s, "reglage": t, "origine": "ialab.models.lgbm"},
+                                                      {"panel": cfg.features.panel_path, f"features_{s}": features_path(cfg, s)})
+            _, info, _ = run_cached(cfg.model.oof_dir, label, track=track, panel=panel, feats=feats, split=split, calendar=full, mc=cfg.model,
                                     horizon=h, threads=a.threads, tuning=t)
             print(label, f"{time.time() - t0:.0f} s", "arbres moyens :", round(info["arbres"].mean()))
 
