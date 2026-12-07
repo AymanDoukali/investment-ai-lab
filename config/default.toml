@@ -120,6 +120,15 @@ mlp_epochs = 15
 experiment = "ialab-socle"
 dir = "mlruns"
 
+[backtest]
+# D20 : portefeuille long seul, 10 % des meilleurs scores du jour, jamais de vente à découvert.
+top_fraction = 0.10
+# Coût facturé sur chaque transaction (achat ou vente), en points de base du montant échangé. Choix d'Ayman : 0,02 % = 2.
+cost_bps = 2.0
+# Sensibilité affichée à côté : 10 à 20 points de base sont la fourchette de départ du projet (CLAUDE.md, études de la synthèse).
+cost_sensitivity_bps = [2.0, 10.0, 20.0]
+days_per_year = 252
+
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
 path = "tests/fixtures/prices_sample.parquet"

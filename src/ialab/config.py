@@ -114,6 +114,14 @@ class TrackingConfig:
 
 
 @dataclass(frozen=True)
+class BacktestConfig:
+    top_fraction: float
+    cost_bps: float
+    cost_sensitivity_bps: list[float]
+    days_per_year: int
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -160,6 +168,7 @@ class Config:
     model: ModelConfig
     zoo: ZooConfig
     tracking: TrackingConfig
+    backtest: BacktestConfig
     fixture: FixtureConfig
 
 
@@ -168,7 +177,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
     p, c, fx, u, ft, va = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"], raw["validation"]
-    m, z, tr = raw["model"], raw["zoo"], raw["tracking"]
+    m, z, tr, bt = raw["model"], raw["zoo"], raw["tracking"], raw["backtest"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -243,6 +252,8 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
             mlp_epochs=int(z["mlp_epochs"]),
         ),
         tracking=TrackingConfig(experiment=str(tr["experiment"]), dir=ROOT / tr["dir"]),
+        backtest=BacktestConfig(top_fraction=float(bt["top_fraction"]), cost_bps=float(bt["cost_bps"]),
+                                cost_sensitivity_bps=[float(b) for b in bt["cost_sensitivity_bps"]], days_per_year=int(bt["days_per_year"])),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
