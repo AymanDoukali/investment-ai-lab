@@ -119,6 +119,9 @@ class BacktestConfig:
     cost_bps: float
     cost_sensitivity_bps: list[float]
     days_per_year: int
+    smooth_days: list[int]
+    buffer_fractions: list[float]
+    significance_t: float
 
 
 @dataclass(frozen=True)
@@ -253,7 +256,9 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         ),
         tracking=TrackingConfig(experiment=str(tr["experiment"]), dir=ROOT / tr["dir"]),
         backtest=BacktestConfig(top_fraction=float(bt["top_fraction"]), cost_bps=float(bt["cost_bps"]),
-                                cost_sensitivity_bps=[float(b) for b in bt["cost_sensitivity_bps"]], days_per_year=int(bt["days_per_year"])),
+                                cost_sensitivity_bps=[float(b) for b in bt["cost_sensitivity_bps"]], days_per_year=int(bt["days_per_year"]),
+                                smooth_days=[int(m) for m in bt["smooth_days"]], buffer_fractions=[float(q) for q in bt["buffer_fractions"]],
+                                significance_t=float(bt["significance_t"])),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],

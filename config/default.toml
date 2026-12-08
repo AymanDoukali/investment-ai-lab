@@ -128,6 +128,12 @@ cost_bps = 2.0
 # Sensibilité affichée à côté : 10 à 20 points de base sont la fourchette de départ du projet (CLAUDE.md, études de la synthèse).
 cost_sensitivity_bps = [2.0, 10.0, 20.0]
 days_per_year = 252
+# D21 : contrôle de la rotation, grille fixée d'avance. Lissage : moyenne des `m` derniers rangs du jour (passé seul).
+smooth_days = [3, 5, 10]
+# D21 : marge de conservation. Un titre acheté dans les 10 % meilleurs est gardé tant qu'il reste dans les q % meilleurs.
+buffer_fractions = [0.20, 0.30]
+# D21 : une variante « aide » si l'excès net sur l'univers a un t de Newey-West au moins égal à ce seuil (celui du D18).
+significance_t = 2.8
 
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
