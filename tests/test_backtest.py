@@ -7,7 +7,8 @@ from ialab.backtest.portfolio import BENCH, backtest, net_returns, price_ratios,
 from ialab.config import BacktestConfig
 from test_zoo import CAL, SPLIT
 
-BC = BacktestConfig(top_fraction=0.25, cost_bps=2.0, cost_sensitivity_bps=[2.0, 10.0, 20.0], days_per_year=252)
+BC = BacktestConfig(top_fraction=0.25, cost_bps=2.0, cost_sensitivity_bps=[2.0, 10.0, 20.0], days_per_year=252,
+               smooth_days=[3], buffer_fractions=[0.5], significance_t=2.8)
 LAG, HOLD = 1, 3
 
 
@@ -74,3 +75,34 @@ def test_backtest_reads_no_price_after_the_lock_and_no_signal_after_dev_end():
     assert np.allclose(res[("m", "egal")]["brut"], 0.0055, atol=2e-5)  # k = ceil(0,25 x 6) = 2 : T5 (0,6 %) et T4 (0,5 %) ; la dérive des poids écarte de moins de 0,002 point
     tab = summary_table(res, BC, HOLD, vc_nw_lag=5)
     assert (BENCH, BENCH) in tab.index and tab.loc[("m", "egal"), "excès net vs univers (%/an)"] > 0
+
+
+# --- D21 : contrôle de la rotation ---
+from ialab.backtest.portfolio import buffered_weights, smooth_scores  # noqa: E402
+
+
+def test_smoothing_never_reads_a_future_day_and_keeps_the_rank_scale():
+    S = np.random.default_rng(0).normal(size=(12, 6)); S2 = S.copy(); S2[9:] = 99  # on change les jours 9 et suivants
+    a, b = smooth_scores(S, 3), smooth_scores(S2, 3)
+    assert np.allclose(a[:9], b[:9]) and not np.allclose(a[9], b[9])  # le jour 9 voit son propre jour, pas le 10
+    assert np.nanmin(a) >= 1 / 6 - 1e-9 and np.nanmax(a) <= 1  # moyennes de rangs entre 1/n et 1
+    S[4, 2] = np.nan
+    assert np.isnan(smooth_scores(S, 3)[4, 2])  # pas de score aujourd'hui : pas de choix
+
+
+def test_buffer_keeps_a_held_stock_inside_the_zone_and_sells_it_outside():
+    n = 10  # k = ceil(0,2 x 10) = 2 ; zone de conservation = ceil(0,4 x 10) = 4 meilleurs ; hold = 1 : le précédent est la veille
+    day = lambda *order: np.array([n - order.index(j) if j in order else 0 for j in range(n)], float)  # `order` = meilleurs d'abord
+    S = np.array([day(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+                  day(2, 3, 4, 0, 1, 5, 6, 7, 8, 9),   # 0 est 4e (dans la zone) : gardé ; 1 est 5e (hors zone) : vendu
+                  day(2, 3, 4, 5, 0, 1, 6, 7, 8, 9)])  # 0 est 5e : vendu
+    W = buffered_weights(S, 0.2, 0.4, hold=1)
+    assert set(np.flatnonzero(W[0])) == {0, 1}
+    assert set(np.flatnonzero(W[1])) == {0, 2}  # 0 gardé, place libre remplie par le meilleur restant
+    assert set(np.flatnonzero(W[2])) == {2, 3} and np.allclose(W.sum(1), 1)
+
+
+def test_buffer_lowers_turnover_on_noisy_scores():
+    S = np.random.default_rng(1).normal(size=(200, 50))  # scores sans mémoire : rotation maximale sans marge
+    turn = lambda W: np.abs(W[3:] - W[:-3]).sum(1).mean()
+    assert turn(buffered_weights(S, 0.1, 0.3, hold=3)) < 0.8 * turn(target_weights(S, 0.1, "egal"))
