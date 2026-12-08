@@ -38,6 +38,41 @@ def target_weights(score: np.ndarray, frac: float, scheme: str) -> np.ndarray:
     return W
 
 
+def smooth_scores(score: np.ndarray, m: int) -> np.ndarray:
+    """Moyenne des `m` derniers rangs du jour (0 à 1) : passé seul, jamais un jour futur. Sans score aujourd'hui : vide.
+
+    On moyenne des rangs et non des scores bruts, car l'échelle des scores d'un modèle change d'un jour à l'autre.
+    Les `m - 1` premiers jours de test (et ceux qui suivent un changement d'année de modèle) mélangent moins de jours ou deux modèles.
+    """
+    ranks = pd.DataFrame(score).rank(axis=1, pct=True)
+    return ranks.rolling(m, min_periods=1).mean().where(~np.isnan(score)).to_numpy()
+
+
+def buffered_weights(score: np.ndarray, frac: float, keep_frac: float, hold: int) -> np.ndarray:
+    """Poids égaux avec marge : un titre déjà détenu reste tant qu'il est dans les `keep_frac` meilleurs du jour.
+
+    « Déjà détenu » se lit par sous-portefeuille : le précédent de t est le signal t - `hold` (même rang modulo `hold`).
+    Les places libres sont remplies par les meilleurs scores restants, pour toujours détenir k = ceil(frac x n) titres.
+    """
+    W = np.zeros(score.shape)
+    held: dict[int, np.ndarray] = {}
+    for t in range(len(score)):
+        idx = np.flatnonzero(~np.isnan(score[t]))
+        n = len(idx)
+        if n == 0:
+            raise ValueError(f"Aucun score le jour {t} : portefeuille impossible")
+        k, kk = max(1, math.ceil(frac * n)), max(1, math.ceil(keep_frac * n))
+        order = idx[np.argsort(-score[t, idx], kind="stable")]  # meilleur d'abord, égalité : ordre des colonnes
+        zone = set(order[:kk])
+        prev = set(held.get(t % hold, ()))
+        chosen = [j for j in order if j in zone and j in prev][:k]  # gardés, meilleurs d'abord (au plus k)
+        taken = set(chosen)
+        chosen += [j for j in order if j not in taken][:k - len(chosen)]
+        held[t % hold] = np.array(chosen)
+        W[t, chosen] = 1 / k
+    return W
+
+
 def price_ratios(adj: np.ndarray, first: int, n_sig: int, lag: int, hold: int) -> np.ndarray:
     """R[s, d, j] = prix du titre j à la clôture `first+s+lag+d` / prix à l'entrée `first+s+lag`, d = 0..hold.
 
@@ -97,6 +132,18 @@ def backtest(scores: dict[str, pd.DataFrame], universe: pd.DataFrame, adj: pd.Da
     Signaux de `split.folds[0].test_start` à `split.dev_end` ; prix lus au plus tard à `split.lock_start` (sortie du dernier
     signal, convention D15). Renvoie {(série, pondération): quotidien} ; la clé (BENCH, BENCH) est le repère.
     """
+    R, matrix, dates = _prepare(adj, split, lag, hold)
+    u = universe.assign(one=1.0)
+    out = {(BENCH, BENCH): _run(matrix(u, "one"), R, bc, lag, hold, min_stocks, BENCH, dates)}
+    for label, df in scores.items():
+        S = matrix(df, "score")
+        for scheme in SCHEMES:
+            out[(label, scheme)] = _run(S, R, bc, lag, hold, min_stocks, scheme, dates)
+    return out
+
+
+def _prepare(adj: pd.DataFrame, split: Split, lag: int, hold: int):
+    """Ratios de prix, fonction (table longue -> matrice jours x titres) et dates des séances investies."""
     adj = adj.loc[:split.lock_start]  # rien au-delà de la sortie du dernier signal de développement
     cal = adj.index
     first = cal.get_loc(split.folds[0].test_start)
@@ -108,20 +155,35 @@ def backtest(scores: dict[str, pd.DataFrame], universe: pd.DataFrame, adj: pd.Da
         d = df[df["date"].isin(days)]
         return d.pivot(index="date", columns="ticker", values=col).reindex(index=days, columns=adj.columns).to_numpy()
 
-    u = universe.assign(one=1.0)
-    out = {(BENCH, BENCH): _run(matrix(u, "one"), R, bc, lag, hold, min_stocks, BENCH, dates)}
+    return R, matrix, dates
+
+
+def variant_specs(bc: BacktestConfig) -> dict[str, tuple[int | None, float | None]]:
+    """D21, temps 1 : chaque levier seul. {nom: (lissage m, marge q)} ; « base » = le portefeuille du D20 à poids égaux."""
+    return {"base": (None, None)} | {f"m{m}": (m, None) for m in bc.smooth_days} | {f"q{round(100 * q)}": (None, q) for q in bc.buffer_fractions}
+
+
+def rotation_backtest(scores: dict[str, pd.DataFrame], universe: pd.DataFrame, adj: pd.DataFrame, split: Split, bc: BacktestConfig,
+                      lag: int, hold: int, min_stocks: int, specs: dict | None = None) -> dict[tuple[str, str], pd.DataFrame]:
+    """D21 : mêmes portefeuilles que `backtest`, poids égaux, avec lissage et/ou marge. Clé : (série, variante) ; repère : (BENCH, BENCH)."""
+    R, matrix, dates = _prepare(adj, split, lag, hold)
+    out = {(BENCH, BENCH): _run(matrix(universe.assign(one=1.0), "one"), R, bc, lag, hold, min_stocks, BENCH, dates)}
     for label, df in scores.items():
         S = matrix(df, "score")
-        for scheme in SCHEMES:
-            out[(label, scheme)] = _run(S, R, bc, lag, hold, min_stocks, scheme, dates)
+        for name, (m, q) in (specs or variant_specs(bc)).items():
+            out[(label, name)] = _run(S, R, bc, lag, hold, min_stocks, "egal", dates, smooth=m, keep=q)
     return out
 
 
-def _run(S: np.ndarray, R: np.ndarray, bc: BacktestConfig, lag: int, hold: int, min_stocks: int, scheme: str, dates: pd.DatetimeIndex) -> pd.DataFrame:
+def _run(S: np.ndarray, R: np.ndarray, bc: BacktestConfig, lag: int, hold: int, min_stocks: int, scheme: str, dates: pd.DatetimeIndex,
+         smooth: int | None = None, keep: float | None = None) -> pd.DataFrame:
     n = (~np.isnan(S)).sum(1)
     if (n < min_stocks).any():
         raise ValueError(f"{(n < min_stocks).sum()} jour(s) avec moins de {min_stocks} scores : signal trop pauvre pour un portefeuille")
-    df = run_strategy(target_weights(S, bc.top_fraction, scheme), R, lag, hold)
+    if smooth:
+        S = smooth_scores(S, smooth)
+    W = target_weights(S, bc.top_fraction, scheme) if keep is None else buffered_weights(S, bc.top_fraction, keep, hold)
+    df = run_strategy(W, R, lag, hold)
     return df.set_index(dates[df["u"].to_numpy()].rename("date")).drop(columns="u")
 
 
