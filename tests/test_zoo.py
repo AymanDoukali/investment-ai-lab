@@ -97,3 +97,13 @@ def test_paired_table_known_answer():
     dev = add_reference_scores(panel[panel["date"] <= SPLIT.dev_end])
     t = paired_table(dev, {"ridge": preds}, VC, SPLIT, 5, {"momentum": "score_momentum"})
     assert t.loc["ridge", "écart vs momentum"] > 0.1 and t.loc["ridge", "t vs momentum"] > 5  # signal planté contre un score aléatoire
+
+
+def test_with_horizon_extends_the_purge_without_touching_the_default_config():
+    from ialab.config import load_config, with_horizon
+    base, h20 = load_config(), with_horizon(load_config(), 20)
+    assert base.features.horizons == [5] and h20.features.horizons == [20]  # la configuration par défaut ne bouge pas
+    assert make_split(CAL, "2019-06-03", base.features, VC).offset == 6 and make_split(CAL, "2019-06-03", h20.features, VC).offset == 21  # D15 : entry_lag + horizon
+    s5, s20 = SPLIT, make_split(CAL, "2019-06-03", h20.features, VC)
+    assert s20.lock_start == s5.lock_start and s20.dev_end < s5.dev_end  # même clé, mais les derniers jours de dev retirés : la sortie à 21 séances reste avant la clé
+    assert exit_date(CAL, s20.dev_end, s20.offset) <= s20.lock_start
