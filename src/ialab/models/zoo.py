@@ -130,17 +130,23 @@ def walk_forward(model: str, panel: pd.DataFrame, feats: pd.DataFrame, split: Sp
     return pd.concat(preds, ignore_index=True), pd.DataFrame(info), pd.concat(imps, ignore_index=True)
 
 
-def ensemble(runs: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Moyenne égale (choisie d'avance) des rangs du jour des prédictions moyennées de chaque modèle.
-
-    Les échelles des modèles diffèrent (rang prédit, score de classement) : on les rend comparables par le rang du jour.
-    """
+def day_ranks(runs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Rang du jour (0 à 1) de la prédiction moyennée de chaque modèle : colonnes date, ticker, r0, r1, ... (titres notés par tous)."""
     out = None
     for k, (name, p) in enumerate(runs.items()):
         r = p[["date", "ticker", "pred_mean"]].copy()
         r[f"r{k}"] = r.groupby("date")["pred_mean"].rank(pct=True)
         r = r.drop(columns="pred_mean")
         out = r if out is None else out.merge(r, on=["date", "ticker"], how="inner")
+    return out
+
+
+def ensemble(runs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Moyenne égale (choisie d'avance) des rangs du jour des prédictions moyennées de chaque modèle.
+
+    Les échelles des modèles diffèrent (rang prédit, score de classement) : on les rend comparables par le rang du jour.
+    """
+    out = day_ranks(runs)
     out["pred_mean"] = out[[c for c in out.columns if c.startswith("r") and c[1:].isdigit()]].mean(axis=1)
     out["pred_s0"] = out["pred_mean"]  # une seule « graine » : pour que les tableaux du notebook 07 s'appliquent tels quels
     return out[["date", "ticker", "pred_s0", "pred_mean"]]
@@ -174,7 +180,7 @@ def _main() -> None:
     """`uv run python -m ialab.models.zoo --threads 4 [--models ridge extratrees ...] [--resume]` (RUN RÉEL, calcul local)."""
     import argparse
 
-    from ialab.config import load_config
+    from ialab.config import load_config, with_horizon
     from ialab.features.panel import build_full_panel
     from ialab.features.sets import features_path
     from ialab.models.lgbm import run_cached
@@ -184,18 +190,22 @@ def _main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, required=True)
     ap.add_argument("--models", nargs="+", default=list(MODELS))
+    ap.add_argument("--horizon", type=int, default=None, help="horizon de la cible en séances (défaut : la configuration) ; étiquette suffixée _h<horizon>")
     ap.add_argument("--resume", action="store_true", help="reprendre une série interrompue : les modèles déjà conservés dans MLflow ne sont pas réentraînés")
     ap.add_argument("--no-mlflow", action="store_true", help="ne pas conserver les modèles (par défaut : chaque modèle est conservé dans MLflow)")
     a = ap.parse_args()
     cfg = load_config()
+    if a.horizon:
+        cfg = with_horizon(cfg, a.horizon)
+    sfx = f"_h{a.horizon}" if a.horizon else ""
     panel, _, full = build_full_panel(cfg)
     split = make_split(full, panel["date"].min(), cfg.features, cfg.validation)
     feats = pd.read_parquet(features_path(cfg, "prix12"))
     for m in a.models:
         t0 = time.time()
-        track = None if a.no_mlflow else Tracking(cfg, {"famille": m, "jeu": "prix12", "origine": "ialab.models.zoo"},
+        track = None if a.no_mlflow else Tracking(cfg, {"famille": m, "jeu": "prix12", "horizon": cfg.features.horizons[0], "origine": "ialab.models.zoo"},
                                                   {"panel": cfg.features.panel_path, "features_prix12": features_path(cfg, "prix12")})
-        _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}", fn=walk_forward, track=track, model=m, panel=panel, feats=feats, split=split,
+        _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}{sfx}", fn=walk_forward, track=track, model=m, panel=panel, feats=feats, split=split,
                                 calendar=full, mc=cfg.model, zc=cfg.zoo, horizon=cfg.features.horizons[0], threads=a.threads, resume=a.resume)
         print(m, f"{time.time() - t0:.0f} s", "modèles :", len(info))
 

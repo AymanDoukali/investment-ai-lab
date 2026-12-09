@@ -174,7 +174,7 @@ def _main() -> None:
     """`uv run python -m ialab.models.lgbm --threads 4 [--sets base3 prix12 alpha158] [--tunings fixed early]` (RUN RÉEL)."""
     import argparse
 
-    from ialab.config import load_config
+    from ialab.config import load_config, with_horizon
     from ialab.features.panel import build_full_panel
     from ialab.features.sets import SET_NAMES, features_path
     from ialab.tracking import Tracking
@@ -185,9 +185,13 @@ def _main() -> None:
     ap.add_argument("--sets", nargs="+", default=list(SET_NAMES))
     ap.add_argument("--tunings", nargs="+", default=["fixed", "early"])
     ap.add_argument("--folds", type=int, default=None, help="n'exécuter que les n premiers plis (mesure de durée)")
+    ap.add_argument("--horizon", type=int, default=None, help="horizon de la cible en séances (défaut : la configuration) ; étiquette suffixée _h<horizon>")
     ap.add_argument("--no-mlflow", action="store_true", help="ne pas conserver les modèles (par défaut : chaque modèle est conservé dans MLflow)")
     a = ap.parse_args()
     cfg = load_config()
+    if a.horizon:
+        cfg = with_horizon(cfg, a.horizon)
+    sfx = f"_h{a.horizon}" if a.horizon else ""
     panel, _, full = build_full_panel(cfg)
     split = make_split(full, panel["date"].min(), cfg.features, cfg.validation)
     if a.folds:
@@ -197,8 +201,8 @@ def _main() -> None:
         feats = pd.read_parquet(features_path(cfg, s))
         for t in a.tunings:
             t0 = time.time()
-            label = f"{s}_{t}" + (f"_{a.folds}plis" if a.folds else "")
-            track = None if a.no_mlflow else Tracking(cfg, {"jeu": s, "reglage": t, "origine": "ialab.models.lgbm"},
+            label = f"{s}_{t}{sfx}" + (f"_{a.folds}plis" if a.folds else "")
+            track = None if a.no_mlflow else Tracking(cfg, {"jeu": s, "reglage": t, "horizon": h, "origine": "ialab.models.lgbm"},
                                                       {"panel": cfg.features.panel_path, f"features_{s}": features_path(cfg, s)})
             _, info, _ = run_cached(cfg.model.oof_dir, label, track=track, panel=panel, feats=feats, split=split, calendar=full, mc=cfg.model,
                                     horizon=h, threads=a.threads, tuning=t)

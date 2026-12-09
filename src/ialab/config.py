@@ -6,7 +6,7 @@ et bruyamment, jamais être remplacée par une valeur par défaut qui masque l'e
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,6 +122,11 @@ class BacktestConfig:
     smooth_days: list[int]
     buffer_fractions: list[float]
     significance_t: float
+    hold_days: list[int]
+    hold_buffer: float
+    agreement_lambdas: list[float]
+    agreement_holds: list[int]
+    extremity_buckets: int
 
 
 @dataclass(frozen=True)
@@ -173,6 +178,12 @@ class Config:
     tracking: TrackingConfig
     backtest: BacktestConfig
     fixture: FixtureConfig
+
+
+def with_horizon(cfg: Config, h: int) -> Config:
+    """Même configuration, un seul horizon de cible `h` (D25). La purge du découpage devient entry_lag + `h` (D15), sans toucher à la
+    configuration par défaut : les expériences à 5 jours gardent leur découpage."""
+    return replace(cfg, features=replace(cfg.features, horizons=[h]))
 
 
 def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
@@ -258,7 +269,10 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         backtest=BacktestConfig(top_fraction=float(bt["top_fraction"]), cost_bps=float(bt["cost_bps"]),
                                 cost_sensitivity_bps=[float(b) for b in bt["cost_sensitivity_bps"]], days_per_year=int(bt["days_per_year"]),
                                 smooth_days=[int(m) for m in bt["smooth_days"]], buffer_fractions=[float(q) for q in bt["buffer_fractions"]],
-                                significance_t=float(bt["significance_t"])),
+                                significance_t=float(bt["significance_t"]), hold_days=[int(h) for h in bt["hold_days"]],
+                                hold_buffer=float(bt["hold_buffer"]),
+                                agreement_lambdas=[float(x) for x in bt["agreement_lambdas"]], agreement_holds=[int(h) for h in bt["agreement_holds"]],
+                                extremity_buckets=int(bt["extremity_buckets"])),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
