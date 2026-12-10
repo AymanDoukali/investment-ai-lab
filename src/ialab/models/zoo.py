@@ -191,6 +191,7 @@ def _main() -> None:
     ap.add_argument("--threads", type=int, required=True)
     ap.add_argument("--models", nargs="+", default=list(MODELS))
     ap.add_argument("--horizon", type=int, default=None, help="horizon de la cible en séances (défaut : la configuration) ; étiquette suffixée _h<horizon>")
+    ap.add_argument("--features", default="prix12", help="jeu de variables (défaut prix12) ; un autre jeu suffixe l'étiquette : zoo_<modèle>_<jeu>")
     ap.add_argument("--resume", action="store_true", help="reprendre une série interrompue : les modèles déjà conservés dans MLflow ne sont pas réentraînés")
     ap.add_argument("--no-mlflow", action="store_true", help="ne pas conserver les modèles (par défaut : chaque modèle est conservé dans MLflow)")
     a = ap.parse_args()
@@ -200,12 +201,13 @@ def _main() -> None:
     sfx = f"_h{a.horizon}" if a.horizon else ""
     panel, _, full = build_full_panel(cfg)
     split = make_split(full, panel["date"].min(), cfg.features, cfg.validation)
-    feats = pd.read_parquet(features_path(cfg, "prix12"))
+    feats = pd.read_parquet(features_path(cfg, a.features))
+    tag = "" if a.features == "prix12" else f"_{a.features}"
     for m in a.models:
         t0 = time.time()
-        track = None if a.no_mlflow else Tracking(cfg, {"famille": m, "jeu": "prix12", "horizon": cfg.features.horizons[0], "origine": "ialab.models.zoo"},
-                                                  {"panel": cfg.features.panel_path, "features_prix12": features_path(cfg, "prix12")})
-        _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}{sfx}", fn=walk_forward, track=track, model=m, panel=panel, feats=feats, split=split,
+        track = None if a.no_mlflow else Tracking(cfg, {"famille": m, "jeu": a.features, "horizon": cfg.features.horizons[0], "origine": "ialab.models.zoo"},
+                                                  {"panel": cfg.features.panel_path, f"features_{a.features}": features_path(cfg, a.features)})
+        _, info, _ = run_cached(cfg.model.oof_dir, f"zoo_{m}{tag}{sfx}", fn=walk_forward, track=track, model=m, panel=panel, feats=feats, split=split,
                                 calendar=full, mc=cfg.model, zc=cfg.zoo, horizon=cfg.features.horizons[0], threads=a.threads, resume=a.resume)
         print(m, f"{time.time() - t0:.0f} s", "modèles :", len(info))
 

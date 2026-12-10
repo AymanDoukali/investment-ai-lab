@@ -1,4 +1,5 @@
-"""Trois jeux de variables pour le socle LightGBM (D17) : base3, prix12, alpha158.
+"""Jeux de variables pour le socle LightGBM (D17) : base3, prix12, alpha158 ; et prix12ctx (D27, B1) = prix12 + 12 variables
+de taille/liquidité, bêta et risque propre sur quatre fenêtres.
 
 Toutes les variables sont calculées à la clôture t avec des données ≤ t, puis transformées en rang du jour (0, 1]
 entre les titres utilisables du jour (même règle que D13). Chaque variable est définie UNE fois, avec sa formule
@@ -26,7 +27,8 @@ from ialab.features.panel import wide_prices
 
 EPS = 1e-12  # même constante que Qlib dans les rapports avec dénominateur possiblement nul
 WINDOWS = (5, 10, 20, 30, 60)
-SET_NAMES = ("base3", "prix12", "alpha158")
+SET_NAMES = ("base3", "prix12", "alpha158")  # jeux du socle (D17) : défaut des lignes de commande ; prix12ctx se demande explicitement
+CTX_WINDOWS = (5, 20, 60, 252)  # D27 : choisies par Ayman, toutes gardées, aucune sélection d'après les résultats
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,9 @@ def ohlcv_wide(prices: pd.DataFrame, calendar: pd.DatetimeIndex) -> dict[str, pd
 
     Open/High/Low sont multipliés par adj_close/close : ils suivent ainsi les dividendes comme `adj_close`.
     Un volume nul rend toute la ligne manquante (D14).
+    `raw_close` : clôture ajustée des splits seulement (pas des dividendes). Pourquoi : le facteur adj_close/close dépend des
+    dividendes FUTURS ; un montant échangé calculé avec adj_close mélangerait un peu d'avenir (D27). Le volume de Yahoo est
+    ajusté des splits comme `close` (vérifié sur AAPL 2020-08-31 et TSLA 2022-08-25).
     """
     close = wide_prices(prices, calendar)  # adj_close, vérifié strictement positif
     piv = lambda col: prices.pivot(index="date", columns="ticker", values=col).reindex(index=calendar, columns=close.columns)
@@ -51,7 +56,8 @@ def ohlcv_wide(prices: pd.DataFrame, calendar: pd.DatetimeIndex) -> dict[str, pd
     vol = piv("volume").astype(float)
     dead = vol == 0
     return {"open": (piv("open") * f).mask(dead), "high": (piv("high") * f).mask(dead),
-            "low": (piv("low") * f).mask(dead), "close": close.mask(dead), "volume": vol.mask(dead)}
+            "low": (piv("low") * f).mask(dead), "close": close.mask(dead), "volume": vol.mask(dead),
+            "raw_close": raw_close.mask(dead)}
 
 
 def _gt(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
@@ -96,13 +102,21 @@ def _ols(y: pd.DataFrame, d: int, what: str) -> pd.DataFrame:
     return pd.DataFrame(out, index=y.index, columns=y.columns)
 
 
-def make_ctx(w: dict[str, pd.DataFrame], fc: FeaturesConfig) -> SimpleNamespace:
-    """Séries partagées par plusieurs variables (calculées une fois)."""
+def make_ctx(w: dict[str, pd.DataFrame], fc: FeaturesConfig, usable: pd.DataFrame | None = None) -> SimpleNamespace:
+    """Séries partagées par plusieurs variables (calculées une fois).
+
+    `usable` (séances x tickers, booléen) : les titres de l'univers du jour. Le rendement de marché `mkt` en est la moyenne des
+    rendements du jour, connue à la clôture t. Sans lui (tests), moyenne de toutes les colonnes. Pourquoi les membres seulement :
+    inclure un titre avant son entrée dans l'indice ferait entrer de l'information future dans le « marché ».
+    """
     o, h, l, c, v = (w[k] for k in ("open", "high", "low", "close", "volume"))
     p, pv = c.shift(1), v.shift(1)
     dc, dv = c - p, v - pv
+    daily = c / p - 1
+    rc = w.get("raw_close")
     return SimpleNamespace(
-        o=o, h=h, l=l, c=c, v=v, p=p, pv=pv, fc=fc, daily=c / p - 1, rng=h - l + EPS,
+        o=o, h=h, l=l, c=c, v=v, p=p, pv=pv, fc=fc, daily=daily, rng=h - l + EPS,
+        mkt=(daily if usable is None else daily.where(usable)).mean(axis=1), dollar=None if rc is None else rc * v,
         top=np.maximum(o, c), bot=np.minimum(o, c),
         up=dc.clip(lower=0), dn=(-dc).clip(lower=0), ab=dc.abs(),
         vup=dv.clip(lower=0), vdn=(-dv).clip(lower=0), vab=dv.abs(),
@@ -128,6 +142,43 @@ def _prix12() -> list[Spec]:
         Spec("maxret20", "maximum du rendement quotidien sur 20 séances", lambda x: _r(x.daily, 20).max()),
     ]
     return s
+
+
+def _market_stats(x: SimpleNamespace, d: int, what: str) -> pd.DataFrame:
+    """Bêta (cov(r, m) / var(m)) ou risque propre (écart-type du résidu r - bêta x m), fenêtre de d séances finissant en t.
+
+    Moments sur la fenêtre (ddof = 0) : cov = E[rm] - E[r]E[m] ; var du résidu = var(r) - cov² / var(m). Fenêtre complète exigée.
+    """
+    roll = lambda s: s.rolling(d, min_periods=d).mean()
+    r, m = x.daily, x.mkt
+    mean_r, mean_m = roll(r), roll(m)
+    cov = roll(r.mul(m, axis=0)) - mean_r.mul(mean_m, axis=0)
+    var_m = roll(m * m) - mean_m**2
+    if what == "beta":
+        return cov.div(var_m, axis=0)
+    var_r = roll(r * r) - mean_r**2
+    return np.sqrt((var_r - (cov**2).div(var_m, axis=0)).clip(lower=0))
+
+
+def _dvol(x: SimpleNamespace, d: int) -> pd.DataFrame:
+    if x.dollar is None:
+        raise ValueError("dvol exige la clôture brute `raw_close` dans les données larges (ohlcv_wide)")
+    return x.dollar.rolling(d, min_periods=d).mean()
+
+
+def _ctx() -> list[Spec]:
+    s: list[Spec] = []
+    for d in CTX_WINDOWS:
+        s += [Spec(f"dvol{d}", f"moyenne sur {d} séances de (clôture brute x volume)", lambda x, d=d: _dvol(x, d)),
+              Spec(f"beta{d}", f"bêta sur {d} séances : cov(rendement, marché) / var(marché), marché = moyenne du jour des membres",
+                   lambda x, d=d: _market_stats(x, d, "beta")),
+              Spec(f"ivol{d}", f"écart-type sur {d} séances du rendement moins bêta x marché",
+                   lambda x, d=d: _market_stats(x, d, "ivol"))]
+    return s
+
+
+def _prix12ctx() -> list[Spec]:
+    return _prix12() + _ctx()
 
 
 def _alpha158() -> list[Spec]:
@@ -191,12 +242,12 @@ def _alpha158() -> list[Spec]:
     return s
 
 
-_SPECS = {"base3": _base3, "prix12": _prix12, "alpha158": _alpha158}
+_SPECS = {"base3": _base3, "prix12": _prix12, "alpha158": _alpha158, "prix12ctx": _prix12ctx}
 
 
 def specs(name: str) -> list[Spec]:
     if name not in _SPECS:
-        raise ValueError(f"Jeu inconnu : {name} (attendu : {SET_NAMES})")
+        raise ValueError(f"Jeu inconnu : {name} (attendu : {tuple(_SPECS)})")
     return _SPECS[name]()
 
 
@@ -208,10 +259,21 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return df.replace([np.inf, -np.inf], np.nan)  # une division par ~0 n'est pas une valeur : elle est manquante
 
 
-def raw_features(name: str, w: dict[str, pd.DataFrame], fc: FeaturesConfig) -> dict[str, pd.DataFrame]:
+def raw_features(name: str, w: dict[str, pd.DataFrame], fc: FeaturesConfig, usable: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
     """Valeurs brutes (avant rang), séances x tickers. Sert aux tests et à l'audit d'anti-fuite."""
-    x = make_ctx(w, fc)
+    x = make_ctx(w, fc, usable)
     return {s.name: _clean(s.fn(x)) for s in specs(name)}
+
+
+def usable_frame(panel: pd.DataFrame, index: pd.DatetimeIndex, columns: pd.Index) -> pd.DataFrame:
+    """Séances x tickers : vrai si le titre est dans l'univers ce jour-là ET utilisable (`has_price`, D14). Sert au rang du jour et au marché."""
+    rows, cs = index.get_indexer(panel["date"]), columns.get_indexer(panel["ticker"])
+    if (rows < 0).any():
+        raise ValueError("Date du panel absente du calendrier")
+    ok = cs >= 0
+    out = np.zeros((len(index), len(columns)), dtype=bool)
+    out[rows[ok], cs[ok]] = panel["has_price"].to_numpy()[ok]
+    return pd.DataFrame(out, index=index, columns=columns)
 
 
 def build_feature_set(name: str, panel: pd.DataFrame, w: dict[str, pd.DataFrame], fc: FeaturesConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -220,14 +282,12 @@ def build_feature_set(name: str, panel: pd.DataFrame, w: dict[str, pd.DataFrame]
     Rang du jour calculé entre les titres UTILISABLES du jour (`has_price`), comme `build_panel`.
     L'audit donne, par variable, la part de valeurs manquantes et d'infinis (avant nettoyage) sur les lignes utilisables.
     """
-    x = make_ctx(w, fc)
-    idx, cols = x.c.index, x.c.columns
+    idx, cols = w["close"].index, w["close"].columns
+    uf = usable_frame(panel, idx, cols)
+    usable = uf.to_numpy()
     rows, cs = idx.get_indexer(panel["date"]), cols.get_indexer(panel["ticker"])
-    if (rows < 0).any():
-        raise ValueError("Date du panel absente du calendrier")
     ok = cs >= 0
-    usable = np.zeros(x.c.shape, dtype=bool)
-    usable[rows[ok], cs[ok]] = panel["has_price"].to_numpy()[ok]
+    x = make_ctx(w, fc, uf)
     n_use = int(usable.sum())
     out = {"date": panel["date"].to_numpy(), "ticker": panel["ticker"].to_numpy()}
     audit = []
@@ -244,14 +304,15 @@ def build_feature_set(name: str, panel: pd.DataFrame, w: dict[str, pd.DataFrame]
     return pd.DataFrame(out), pd.DataFrame(audit).set_index("variable")
 
 
-def leak_audit(name: str, w: dict[str, pd.DataFrame], fc: FeaturesConfig, cut: pd.Timestamp, tol: float = 1e-9) -> pd.DataFrame:
+def leak_audit(name: str, w: dict[str, pd.DataFrame], fc: FeaturesConfig, cut: pd.Timestamp, tol: float = 1e-9,
+               usable: pd.DataFrame | None = None) -> pd.DataFrame:
     """Anti-fuite : on recalcule chaque variable avec les données COUPÉES après `cut` ; jusqu'à `cut`, rien ne doit changer.
 
     Si une variable regardait le futur (même d'une séance), la coupure la modifierait.
     Renvoie par variable l'écart maximal et le nombre de cases dont le statut vide/rempli change.
     """
-    full = raw_features(name, w, fc)
-    part = raw_features(name, {k: v.loc[:cut] for k, v in w.items()}, fc)
+    full = raw_features(name, w, fc, usable)
+    part = raw_features(name, {k: v.loc[:cut] for k, v in w.items()}, fc, None if usable is None else usable.loc[:cut])
     rows = []
     for n in full:
         a, b = full[n].loc[:cut].to_numpy(), part[n].to_numpy()
@@ -267,7 +328,7 @@ def features_path(cfg: Config, name: str) -> Path:
 
 
 def _main() -> None:
-    """`uv run python -m ialab.features.sets [base3 prix12 alpha158]` : construit et enregistre les jeux (calcul local)."""
+    """`uv run python -m ialab.features.sets [base3 prix12 alpha158 prix12ctx]` : construit et enregistre les jeux (calcul local)."""
     import sys
     import time
 
