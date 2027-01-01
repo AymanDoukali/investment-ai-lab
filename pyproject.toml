@@ -1,7 +1,7 @@
 [project]
 name = "ialab"
 version = "0.1.0"
-description = "Cross-sectional stock ranking lab (see CLAUDE.md and docs/)"
+description = "Cross-sectional stock ranking lab"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "pandas",

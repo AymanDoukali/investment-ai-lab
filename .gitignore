@@ -1,15 +1,17 @@
-# Instructions privées de travail (décision d'Ayman, 2026-12-06)
+# Private working notes (kept on disk, never published)
 CLAUDE.md
+/docs/
 
 # Secrets
 .env
 
-# Données, modèles, sorties volumineuses (jamais dans Git).
-# Ancrées à la racine (« / » initial) : sans cela, « data/ » ignorerait aussi le package src/ialab/data/.
+# Data, models, large outputs.
+# Anchored with a leading "/": otherwise "data/" would also ignore the src/ialab/data/ package.
 /data/
 /models/
 /mlruns/
 /outputs/
+mlflow.db
 
 # Python
 .venv/
@@ -22,6 +24,6 @@ dist/
 # Notebooks
 .ipynb_checkpoints/
 
-# Outils
+# Tools
 graphify-out/
 .claude/
