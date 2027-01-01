@@ -147,7 +147,9 @@ def _prepare(adj: pd.DataFrame, split: Split, lag: int, hold: int):
     adj = adj.loc[:split.lock_start]  # rien au-delà de la sortie du dernier signal de développement
     cal = adj.index
     first = cal.get_loc(split.folds[0].test_start)
-    n_sig = cal.get_loc(split.dev_end) - first + 1
+    # Dernier signal : celui de dev_end, ou plus tôt si sa sortie (entrée + `hold`) tomberait après le dernier prix lisible (clôture de
+    # lock_start). Avec hold = horizon de la cible, rien n'est raccourci (D15) ; une détention plus longue perd ses derniers signaux (D22).
+    n_sig = min(cal.get_loc(split.dev_end), len(cal) - 1 - lag - hold) - first + 1
     days, dates = cal[first:first + n_sig], cal[first:]
     R = price_ratios(adj.to_numpy(), first, n_sig, lag, hold)
 

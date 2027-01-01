@@ -134,6 +134,18 @@ smooth_days = [3, 5, 10]
 buffer_fractions = [0.20, 0.30]
 # D21 : une variante « aide » si l'excès net sur l'univers a un t de Newey-West au moins égal à ce seuil (celui du D18).
 significance_t = 2.8
+# D22 : détentions plus longues essayées avec les mêmes prédictions (on garde chaque panier `hold` séances, `hold` sous-portefeuilles décalés),
+# et marge de conservation utilisée avec elles (q30, la plus favorable du D21).
+hold_days = [10, 20]
+hold_buffer = 0.30
+# D23 (approche 4, accord entre modèles) : score = rang moyen - lambda x désaccord ; lambda = 0 (témoin, ensemble) est toujours ajouté.
+agreement_lambdas = [0.5, 1.0, 2.0]
+# D23 : détentions essayées (5 = horizon de la cible, 20 = la plus longue du D22), avec la marge hold_buffer.
+agreement_holds = [5, 20]
+# D24 (approche 4, extrémité du score) : nombre de tranches égales du classement du jour pour mesurer l'excès tranche par tranche (20 = tranches de 5 %).
+extremity_buckets = 20
+# D24 : si le diagnostic montre de la concentration (t >= significance_t), portefeuilles top_fraction/2, top_fraction et 2 x top_fraction avec la marge
+# hold_buffer FIXE (choix d'Ayman : la même pour toutes les fractions). Non exécutés tant que le diagnostic ne le justifie pas.
 
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.

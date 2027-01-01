@@ -8,7 +8,8 @@ from ialab.config import BacktestConfig
 from test_zoo import CAL, SPLIT
 
 BC = BacktestConfig(top_fraction=0.25, cost_bps=2.0, cost_sensitivity_bps=[2.0, 10.0, 20.0], days_per_year=252,
-               smooth_days=[3], buffer_fractions=[0.5], significance_t=2.8)
+               smooth_days=[3], buffer_fractions=[0.5], significance_t=2.8, hold_days=[8], hold_buffer=0.5,
+               agreement_lambdas=[1.0], agreement_holds=[3], extremity_buckets=4)
 LAG, HOLD = 1, 3
 
 
@@ -106,3 +107,15 @@ def test_buffer_lowers_turnover_on_noisy_scores():
     S = np.random.default_rng(1).normal(size=(200, 50))  # scores sans mémoire : rotation maximale sans marge
     turn = lambda W: np.abs(W[3:] - W[:-3]).sum(1).mean()
     assert turn(buffered_weights(S, 0.1, 0.3, hold=3)) < 0.8 * turn(target_weights(S, 0.1, "egal"))
+
+
+def test_longer_hold_drops_the_last_signals_instead_of_reading_locked_prices():
+    n = 6
+    adj = pd.DataFrame(_growth(np.linspace(0.001, 0.006, n), len(CAL)), index=CAL, columns=[f"T{i}" for i in range(n)])
+    adj.loc[adj.index > SPLIT.lock_start] *= 1e6
+    days = CAL[(CAL >= SPLIT.folds[0].test_start) & (CAL <= SPLIT.dev_end)]
+    sc = pd.DataFrame([(d, c, i) for d in days for i, c in enumerate(adj.columns)], columns=["date", "ticker", "score"])
+    last = {h: backtest({"m": sc}, sc[["date", "ticker"]], adj, SPLIT, BC, LAG, h, min_stocks=5)[(BENCH, BENCH)].index.max() for h in (3, 5, 8)}
+    assert last[5] == CAL[CAL.get_loc(SPLIT.dev_end) + LAG]  # horizon de la cible : aucun signal retiré
+    assert last[3] == last[5] and last[8] < last[5]  # détention 8 : 3 derniers signaux retirés (sortie après la clé)
+    assert all(d <= SPLIT.lock_start for d in last.values())
