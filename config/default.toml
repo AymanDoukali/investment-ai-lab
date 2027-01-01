@@ -147,6 +147,16 @@ extremity_buckets = 20
 # D24 : si le diagnostic montre de la concentration (t >= significance_t), portefeuilles top_fraction/2, top_fraction et 2 x top_fraction avec la marge
 # hold_buffer FIXE (choix d'Ayman : la même pour toutes les fractions). Non exécutés tant que le diagnostic ne le justifie pas.
 
+[vix]
+# D28 (B2) : VIX de clôture, série FRED VIXCLS (source CBOE), CSV direct sans clé (indiqué par docs/prerequis-donnees-couts.md ; non encore appelé).
+url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS"
+raw_dir = "data/raw/vix"
+# Variables : percentile du VIX du jour parmi ses `pct_window` dernières observations (passé seul), et log(VIX_t / VIX_{t-change_days}).
+pct_window = 252
+change_days = 5
+# Diagnostic par régime : nombre de groupes (terciles du VIX sur la période de développement ; descriptif, pas une règle de trading).
+regimes = 3
+
 [fixture]
 # Petit échantillon réel (extrait du téléchargement), pour tests et notebook en mode fixture.
 path = "tests/fixtures/prices_sample.parquet"

@@ -79,3 +79,26 @@ def excess_by_bucket(agr: pd.DataFrame, panel: pd.DataFrame, ret: str, min_stock
     d["exces"] = d[ret] - d.groupby("date")[ret].transform("mean")
     d["b"] = np.ceil(d.groupby("date")["moyenne"].rank(pct=True, method="first") * buckets).astype(int) - 1
     return d.groupby(["date", "b"])["exces"].mean().unstack("b")
+
+
+def rankic_by_regime(ic: pd.Series, regime: pd.Series, lag: int) -> pd.DataFrame:
+    """D28 : RankIC quotidien moyen dans chaque régime (une ligne par régime) + ligne « haut - bas » (dernier moins premier régime).
+
+    t de Newey-West calculé sur la série COMPLÈTE dans l'ordre du temps : pour un régime r, x_t = IC_t x 1[t dans r] / part_r, dont la
+    moyenne est exactement l'IC moyen du régime ; la différence haut - bas se traite de même (moyenne = différence des moyennes). Cela
+    respecte l'autocorrélation entre jours voisins, qu'un t calculé sur les seuls jours du régime (non consécutifs) ignorerait.
+    Seuls les jours qui ont à la fois un IC et un régime comptent.
+    """
+    d = pd.concat([ic.rename("ic"), regime.rename("r")], axis=1).dropna().sort_index()
+    levels = sorted(d["r"].unique())
+    x = {r: d["ic"].where(d["r"] == r, 0.0) / (d["r"] == r).mean() for r in levels}
+    rows = [{"régime": r, "jours": int((d["r"] == r).sum()), "RankIC": float(x[r].mean()), "t NW": newey_west_t(x[r], lag)} for r in levels]
+    diff = x[levels[-1]] - x[levels[0]]
+    rows.append({"régime": "haut - bas", "jours": len(d), "RankIC": float(diff.mean()), "t NW": newey_west_t(diff, lag)})
+    return pd.DataFrame(rows).set_index("régime")
+
+
+def regime_table(dev: pd.DataFrame, columns: dict[str, str], regime: pd.Series, ret: str, min_stocks: int, lag: int) -> pd.DataFrame:
+    """D28 : `rankic_by_regime` pour chaque série `nom -> colonne de score de dev` ; index (série, régime). Jours de test seulement (à l'appelant)."""
+    out = {name: rankic_by_regime(daily_ic(dev, col, ret, "spearman", min_stocks), regime, lag) for name, col in columns.items()}
+    return pd.concat(out, names=["série"])

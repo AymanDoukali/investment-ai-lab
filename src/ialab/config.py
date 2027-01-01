@@ -130,6 +130,15 @@ class BacktestConfig:
 
 
 @dataclass(frozen=True)
+class VixConfig:
+    url: str
+    raw_dir: Path
+    pct_window: int
+    change_days: int
+    regimes: int
+
+
+@dataclass(frozen=True)
 class FixtureConfig:
     path: Path
     tickers: list[str]
@@ -177,6 +186,7 @@ class Config:
     zoo: ZooConfig
     tracking: TrackingConfig
     backtest: BacktestConfig
+    vix: VixConfig
     fixture: FixtureConfig
 
 
@@ -191,7 +201,7 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
         raw = tomllib.load(f)
     # Les accès par clé directe lèvent KeyError si une clé manque : voulu.
     p, c, fx, u, ft, va = raw["prices"], raw["checks"], raw["fixture"], raw["universe"], raw["features"], raw["validation"]
-    m, z, tr, bt = raw["model"], raw["zoo"], raw["tracking"], raw["backtest"]
+    m, z, tr, bt, vx = raw["model"], raw["zoo"], raw["tracking"], raw["backtest"], raw["vix"]
     return Config(
         universe=UniverseConfig(
             index=str(u["index"]),
@@ -273,6 +283,8 @@ def load_config(path: str | Path = ROOT / "config" / "default.toml") -> Config:
                                 hold_buffer=float(bt["hold_buffer"]),
                                 agreement_lambdas=[float(x) for x in bt["agreement_lambdas"]], agreement_holds=[int(h) for h in bt["agreement_holds"]],
                                 extremity_buckets=int(bt["extremity_buckets"])),
+        vix=VixConfig(url=str(vx["url"]), raw_dir=ROOT / vx["raw_dir"], pct_window=int(vx["pct_window"]),
+                      change_days=int(vx["change_days"]), regimes=int(vx["regimes"])),
         fixture=FixtureConfig(
             path=ROOT / fx["path"],
             tickers=[str(t) for t in fx["tickers"]],
