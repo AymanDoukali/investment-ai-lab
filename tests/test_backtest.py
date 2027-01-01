@@ -151,3 +151,25 @@ def test_rankic_by_agreement_separates_a_reliable_group_from_a_random_one():
     d["moyenne"] = np.where(d["desaccord"] == 0, truth, rng.normal(size=len(d)))  # le score n'est informatif que là où les modèles s'accordent
     ic = rankic_by_agreement(d, d.assign(ret=truth), "ret", min_stocks=10)
     assert ic[0].mean() > 0.99 and abs(ic[2].mean()) < 0.35 and ic.shape[1] == 3
+
+
+# --- D24 : extrémité du score ---
+from ialab.backtest.scores import excess_by_bucket  # noqa: E402
+
+
+def test_excess_by_bucket_is_demeaned_per_day_and_ordered_like_a_perfect_signal():
+    d = _members(n_days=20, n=80)["a"][["date", "ticker"]]
+    d["moyenne"] = np.tile(np.arange(80) / 80, 20)  # classement parfait connu
+    pan = d.assign(ret=d["moyenne"] * 0.1 + np.repeat(np.linspace(0, 1, 20), 80))  # + un niveau de marché qui change chaque jour
+    ex = excess_by_bucket(d.assign(desaccord=0.0), pan, "ret", min_stocks=10, buckets=4)
+    assert ex.shape == (20, 4) and ex.mean(axis=1).abs().max() < 0.002  # niveau de marché retiré : il reste le signal seul, de moyenne ~0
+    assert (ex.diff(axis=1).iloc[:, 1:] > 0).all().all()  # tranche mieux classée = meilleur excès
+
+
+def test_rankic_by_extremity_finds_a_signal_that_only_lives_in_the_tails():
+    rng = np.random.default_rng(5)
+    d = _members(n_days=30, n=90)["a"][["date", "ticker"]]
+    d["moyenne"] = np.tile(np.arange(90) / 90, 30)
+    ret = np.where((d["moyenne"] < 0.2) | (d["moyenne"] > 0.8), d["moyenne"], rng.normal(size=len(d)))  # informatif aux queues seulement
+    ic = rankic_by_agreement(d.assign(desaccord=0.0), d.assign(ret=ret), "ret", min_stocks=10, by="extremite")
+    assert ic[2].mean() > 0.9 and abs(ic[0].mean()) < 0.35  # tiers le plus extrême : très informatif ; tiers du milieu : bruit

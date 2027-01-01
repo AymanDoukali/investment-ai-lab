@@ -66,3 +66,16 @@ def rankic_by_agreement(agr: pd.DataFrame, panel: pd.DataFrame, ret: str, min_st
     d = agr.merge(panel[["date", "ticker", ret]], on=["date", "ticker"], how="inner").dropna()
     d["g"] = np.ceil(d.groupby("date")[by].rank(pct=True, method="first") * groups).astype(int) - 1  # 0 .. groups-1
     return pd.DataFrame({g: daily_ic(d[d["g"] == g], "moyenne", ret, "spearman", min_stocks) for g in range(groups)})
+
+
+def excess_by_bucket(agr: pd.DataFrame, panel: pd.DataFrame, ret: str, min_stocks: int, buckets: int = 20) -> pd.DataFrame:
+    """D24 : rendement à `ret` moyen de chaque tranche du classement du jour, MOINS la moyenne du jour (excès sur l'univers équipondéré).
+
+    Colonnes 0 .. buckets-1, de la plus mal classée à la mieux classée (la dernière = les 100/buckets % meilleurs) ; index = date.
+    Jours à moins de `min_stocks` titres : ignorés. Sans portefeuille, sans coût : ce que le classement vaut tranche par tranche.
+    """
+    d = agr.merge(panel[["date", "ticker", ret]], on=["date", "ticker"], how="inner").dropna()
+    d = d[d.groupby("date")[ret].transform("size") >= min_stocks]
+    d["exces"] = d[ret] - d.groupby("date")[ret].transform("mean")
+    d["b"] = np.ceil(d.groupby("date")["moyenne"].rank(pct=True, method="first") * buckets).astype(int) - 1
+    return d.groupby(["date", "b"])["exces"].mean().unstack("b")
