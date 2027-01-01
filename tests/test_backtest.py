@@ -119,3 +119,35 @@ def test_longer_hold_drops_the_last_signals_instead_of_reading_locked_prices():
     assert last[5] == CAL[CAL.get_loc(SPLIT.dev_end) + LAG]  # horizon de la cible : aucun signal retiré
     assert last[3] == last[5] and last[8] < last[5]  # détention 8 : 3 derniers signaux retirés (sortie après la clé)
     assert all(d <= SPLIT.lock_start for d in last.values())
+
+
+# --- D23 : accord entre modèles ---
+from ialab.backtest.scores import agreement, agreement_scores, rankic_by_agreement  # noqa: E402
+from ialab.models.zoo import ensemble  # noqa: E402
+
+
+def _members(n_days=40, n=60, seed=0):
+    rng = np.random.default_rng(seed)
+    idx = pd.MultiIndex.from_product([pd.bdate_range("2020-01-01", periods=n_days), [f"T{i}" for i in range(n)]], names=["date", "ticker"]).to_frame(index=False)
+    return {k: idx.assign(pred_mean=rng.normal(size=len(idx)) * scale) for k, scale in {"a": 1.0, "b": 50.0, "c": 0.1}.items()}  # échelles très différentes
+
+
+def test_agreement_mean_is_the_ensemble_and_disagreement_is_the_spread_of_ranks():
+    m = _members()
+    agr = agreement(m)
+    ens = ensemble(m)
+    assert np.allclose(agr["moyenne"], ens["pred_mean"])  # lambda = 0 : exactement l'ensemble du D18
+    lo, hi = agreement_scores(agr, [0.0, 1.0]).values()
+    assert np.allclose(lo["score"], agr["moyenne"]) and (hi["score"] <= lo["score"] + 1e-12).all()  # le désaccord ne fait que baisser le score
+    one = _members()["a"].assign(pred_mean=lambda d: d["ticker"].str[1:].astype(float))
+    assert np.allclose(agreement({"a": one, "b": one})["desaccord"], 0)  # deux modèles identiques : aucun désaccord
+
+
+def test_rankic_by_agreement_separates_a_reliable_group_from_a_random_one():
+    rng = np.random.default_rng(3)
+    d = _members(n_days=30, n=90)["a"][["date", "ticker"]]
+    d["desaccord"] = np.tile(np.repeat([0.0, 1.0, 2.0], 30), 30)  # tiers 0 : accord fort ; tiers 2 : accord faible
+    truth = rng.normal(size=len(d))
+    d["moyenne"] = np.where(d["desaccord"] == 0, truth, rng.normal(size=len(d)))  # le score n'est informatif que là où les modèles s'accordent
+    ic = rankic_by_agreement(d, d.assign(ret=truth), "ret", min_stocks=10)
+    assert ic[0].mean() > 0.99 and abs(ic[2].mean()) < 0.35 and ic.shape[1] == 3

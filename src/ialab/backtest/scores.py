@@ -6,7 +6,10 @@ from pathlib import Path
 import pandas as pd
 
 from ialab.baselines.references import SIGNALS, add_reference_scores
-from ialab.models.zoo import MODELS, ensemble
+import numpy as np
+
+from ialab.models.zoo import MODELS, day_ranks, ensemble
+from ialab.validation.metrics import daily_ic, newey_west_t
 
 LIGHTGBM = ["base3_fixed", "base3_early", "prix12_fixed", "prix12_early", "alpha158_fixed", "alpha158_early"]  # D17
 ENSEMBLE_OF = [*(f"zoo_{m}" for m in MODELS), "prix12_fixed"]  # D18 : 5 modèles + LightGBM prix12 en arbres fixes
@@ -28,3 +31,38 @@ def model_scores(oof_dir: Path) -> dict[str, pd.DataFrame]:
     runs = {lab: pd.read_parquet(oof_dir / f"{lab}_preds.parquet") for lab in labels}
     runs["ensemble"] = ensemble({k: runs[k] for k in ENSEMBLE_OF})
     return {lab.removeprefix("zoo_"): p[["date", "ticker", "pred_mean"]].rename(columns={"pred_mean": "score"}) for lab, p in runs.items()}
+
+
+def ensemble_members(oof_dir: Path) -> dict[str, pd.DataFrame]:
+    """Les 6 séries dont l'ensemble est la moyenne (D18). Erreur si un fichier manque."""
+    missing = [lab for lab in ENSEMBLE_OF if not (oof_dir / f"{lab}_preds.parquet").exists()]
+    if missing:
+        raise FileNotFoundError(f"Prédictions absentes de {oof_dir} : {missing}")
+    return {lab: pd.read_parquet(oof_dir / f"{lab}_preds.parquet") for lab in ENSEMBLE_OF}
+
+
+def agreement(members: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Par (date, ticker) : moyenne des rangs du jour des modèles (= score de l'ensemble) et écart-type de ces rangs (désaccord).
+
+    Écart-type de la population (ddof = 0) : le nombre de modèles est fixe (6), on ne cherche pas à estimer une variance plus large.
+    """
+    r = day_ranks(members)
+    cols = [c for c in r.columns if c.startswith("r") and c[1:].isdigit()]
+    return pd.DataFrame({"date": r["date"], "ticker": r["ticker"], "moyenne": r[cols].mean(axis=1), "desaccord": r[cols].std(axis=1, ddof=0)})
+
+
+def agreement_scores(agr: pd.DataFrame, lambdas: list[float]) -> dict[str, pd.DataFrame]:
+    """D23 : score = rang moyen - lambda x désaccord (borne basse prudente). lambda = 0 : l'ensemble lui-même (témoin)."""
+    return {f"accord_{lam:g}": agr.assign(score=agr["moyenne"] - lam * agr["desaccord"])[["date", "ticker", "score"]] for lam in lambdas}
+
+
+def rankic_by_agreement(agr: pd.DataFrame, panel: pd.DataFrame, ret: str, min_stocks: int, groups: int = 3, by: str = "desaccord") -> pd.DataFrame:
+    """RankIC quotidien de l'ensemble DANS chaque groupe du jour, groupes faits sur la colonne `by` (colonne 0 = valeurs les plus basses).
+
+    `by = "desaccord"` : test de l'idée « les prédictions sur lesquelles les modèles s'accordent sont plus fiables » (0 = accord le plus fort).
+    `by = "extremite"` (D24) : 0 = rang moyen proche du milieu, dernière colonne = rang moyen le plus extrême (haut ou bas). Sans portefeuille.
+    """
+    agr = agr.assign(extremite=(agr["moyenne"] - 0.5).abs()) if by == "extremite" else agr
+    d = agr.merge(panel[["date", "ticker", ret]], on=["date", "ticker"], how="inner").dropna()
+    d["g"] = np.ceil(d.groupby("date")[by].rank(pct=True, method="first") * groups).astype(int) - 1  # 0 .. groups-1
+    return pd.DataFrame({g: daily_ic(d[d["g"] == g], "moyenne", ret, "spearman", min_stocks) for g in range(groups)})
